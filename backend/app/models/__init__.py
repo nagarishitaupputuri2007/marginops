@@ -9,7 +9,9 @@ from app.models.enums import (
     AllocationRuleType,
     AllocationTargetType,
     ImportBatchStatus,
+    UserRole,
 )
+from app.models.user import User
 from app.models.organization import Organization
 from app.models.cloud_account import CloudAccount
 from app.models.cost_center import CostCenter

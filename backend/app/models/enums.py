@@ -1,5 +1,12 @@
-"""Domain enumerations for MarginOps infrastructure, budgeting, and unit economics."""
+"""Domain enumerations for MarginOps infrastructure, budgeting, unit economics, and RBAC."""
 import enum
+
+
+class UserRole(str, enum.Enum):
+    """Role-based access control tiers for MarginOps governance."""
+    FINOPS_ADMIN = "FINOPS_ADMIN"        # Full authority: approves remediation, alters allocation rules
+    FINOPS_ENGINEER = "FINOPS_ENGINEER"  # Operational: triggers investigations, uploads billing batches
+    FINANCE_VIEWER = "FINANCE_VIEWER"    # Read-only: views dashboards, exports audit certificates
 
 
 class CloudProvider(str, enum.Enum):
@@ -63,4 +70,3 @@ class ImportBatchStatus(str, enum.Enum):
     PROCESSING = "PROCESSING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
-

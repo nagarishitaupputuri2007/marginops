@@ -12,7 +12,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from app.models.enums import UnitMetricType
+from app.models.enums import UnitMetricType, UserRole
+from app.core.security import hash_password
+from app.schemas.auth import UserProfileResponse
 from app.schemas.telemetry import TelemetryEvent, TelemetryEventType, TelemetryStatus, TokenUsage
 from app.services.anomaly_detection import (
     AnomalyBenchmarkEvaluator,
@@ -63,6 +65,8 @@ class PlatformStateService:
         self._investigations: Dict[uuid.UUID, InvestigationReport] = {}
         self._telemetry_events: List[TelemetryEvent] = []
         self._features: List[Dict[str, Any]] = []
+        self._users: Dict[str, Dict[str, Any]] = {}
+        self._users_by_id: Dict[str, Dict[str, Any]] = {}
 
         self._initialize_state()
 
@@ -126,6 +130,9 @@ class PlatformStateService:
 
         # 5. Pre-generate an investigation on the primary compute spike anomaly
         self._pregenerate_investigations()
+
+        # 6. Seed initial corporate identities & RBAC roles
+        self._seed_default_users()
 
     def _generate_demo_telemetry(self) -> None:
         """Generates realistic telemetry event distributions matching the 120-day timeframe."""
@@ -521,3 +528,86 @@ class PlatformStateService:
             "feature_attribution": attribution["by_feature"],
             "provider_breakdown": kpi["providers_breakdown"],
         }
+
+    def _seed_default_users(self) -> None:
+        """Seeds default corporate identities for multi-tenant RBAC demonstration."""
+        default_users = [
+            {
+                "id": uuid.UUID("99999999-1111-2222-3333-444444444441"),
+                "email": "admin@acme.com",
+                "full_name": "Naga Rishita",
+                "password": "FinOpsAdmin2026!",
+                "role": UserRole.FINOPS_ADMIN,
+                "organization_id": self.organization_id,
+                "is_active": True,
+                "created_at": datetime.now(timezone.utc),
+            },
+            {
+                "id": uuid.UUID("99999999-1111-2222-3333-444444444442"),
+                "email": "engineer@acme.com",
+                "full_name": "Alex Rivers",
+                "password": "FinOpsEngineer2026!",
+                "role": UserRole.FINOPS_ENGINEER,
+                "organization_id": self.organization_id,
+                "is_active": True,
+                "created_at": datetime.now(timezone.utc),
+            },
+            {
+                "id": uuid.UUID("99999999-1111-2222-3333-444444444443"),
+                "email": "viewer@acme.com",
+                "full_name": "Morgan Vance",
+                "password": "FinanceViewer2026!",
+                "role": UserRole.FINANCE_VIEWER,
+                "organization_id": self.organization_id,
+                "is_active": True,
+                "created_at": datetime.now(timezone.utc),
+            },
+        ]
+        for u in default_users:
+            u["hashed_password"] = hash_password(u["password"])
+            self._users[u["email"]] = u
+            self._users_by_id[str(u["id"])] = u
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        """Retrieves a user record by corporate email address."""
+        return self._users.get(email.lower().strip())
+
+    def get_user_by_id(self, user_id: Union[str, uuid.UUID]) -> Optional[UserProfileResponse]:
+        """Retrieves and constructs a public UserProfileResponse by user UUID."""
+        uid_str = str(user_id)
+        u = self._users_by_id.get(uid_str)
+        if not u:
+            return None
+        return UserProfileResponse(
+            id=u["id"],
+            email=u["email"],
+            full_name=u["full_name"],
+            role=u["role"],
+            organization_id=u["organization_id"],
+            is_active=u["is_active"],
+            created_at=u["created_at"],
+        )
+
+    def register_user(
+        self,
+        email: str,
+        password: str,
+        full_name: str,
+        role: UserRole = UserRole.FINANCE_VIEWER,
+        organization_id: Optional[uuid.UUID] = None,
+    ) -> Dict[str, Any]:
+        """Registers a new user with bcrypt password hashing."""
+        new_id = uuid.uuid4()
+        user_record = {
+            "id": new_id,
+            "email": email.lower().strip(),
+            "hashed_password": hash_password(password),
+            "full_name": full_name,
+            "role": role,
+            "organization_id": organization_id or self.organization_id,
+            "is_active": True,
+            "created_at": datetime.now(timezone.utc),
+        }
+        self._users[user_record["email"]] = user_record
+        self._users_by_id[str(new_id)] = user_record
+        return user_record

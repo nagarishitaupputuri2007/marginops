@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "marginops-backend"
     APP_VERSION: str = "0.1.0"
     API_V1_PREFIX: str = "/api/v1"
+    SECRET_KEY: str = "marginops_enterprise_jwt_secret_key_2026_acme_cloud_ai_secure"
     HOST: str = "0.0.0.0"
     PORT: int = 8000
     CORS_ORIGINS: List[str] = [

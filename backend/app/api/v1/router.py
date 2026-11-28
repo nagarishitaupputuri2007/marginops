@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
     anomalies,
+    auth,
     costs,
     forecasting,
     health,
@@ -13,6 +14,7 @@ api_router = APIRouter()
 
 # Mount all domain routers under v1
 api_router.include_router(health.router)
+api_router.include_router(auth.router)
 api_router.include_router(costs.router)
 api_router.include_router(unit_economics.router)
 api_router.include_router(anomalies.router)
