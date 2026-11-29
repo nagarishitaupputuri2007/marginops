@@ -2,10 +2,11 @@
 import enum
 import hashlib
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -61,6 +62,33 @@ class OptimizationOption(BaseModel):
     is_recommended: bool = Field(default=False, description="Flag indicating the primary recommended option")
 
 
+class TokenUsageAudit(BaseModel):
+    """Telemetry tracking LLM inference consumption and financial cost monitoring."""
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    model_name: str = Field(default="gemini-1.5-pro", description="Underlying model utilized for diagnosis")
+    prompt_tokens: int = Field(default=0, ge=0, description="Input prompt token count")
+    completion_tokens: int = Field(default=0, ge=0, description="Generated output token count")
+    total_tokens: int = Field(default=0, ge=0, description="Aggregated token volume")
+    estimated_cost_usd: float = Field(default=0.0, ge=0.0, description="Calculated API cost in USD")
+    latency_ms: float = Field(default=0.0, ge=0.0, description="Round-trip inference latency")
+
+    @classmethod
+    def calculate(cls, prompt_tokens: int, completion_tokens: int, latency_ms: float = 350.0, model_name: str = "gemini-1.5-pro") -> "TokenUsageAudit":
+        """Calculates exact token volume and dollar cost using enterprise pricing models."""
+        total = prompt_tokens + completion_tokens
+        # $2.50 per 1M prompt tokens, $10.00 per 1M completion tokens
+        cost = (prompt_tokens * 0.0000025) + (completion_tokens * 0.00001)
+        return cls(
+            model_name=model_name,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total,
+            estimated_cost_usd=round(cost, 6),
+            latency_ms=latency_ms,
+        )
+
+
 class ApprovalActionCard(BaseModel):
     """Governed human approval gate requiring explicit human review before any action."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -102,6 +130,7 @@ class InvestigationReport(BaseModel):
     hypotheses: List[Hypothesis] = Field(default_factory=list, description="Evaluated diagnostic hypotheses")
     options: List[OptimizationOption] = Field(default_factory=list, description="Actionable optimization choices")
     approval_card: Optional[ApprovalActionCard] = Field(default=None, description="Human approval gate action card")
+    token_audit: Optional[TokenUsageAudit] = Field(default=None, description="Inference token telemetry and cost monitoring")
 
     @classmethod
     def compute_audit_hash(
@@ -128,4 +157,35 @@ class InvestigationReport(BaseModel):
             "recommended_option": next((opt.title for opt in self.options if opt.is_recommended), "None"),
             "approval_status": self.approval_card.status.value if self.approval_card else "NO_GATE",
             "audit_hash": self.approval_card.audit_hash if self.approval_card else "N/A",
+            "token_cost_usd": self.token_audit.estimated_cost_usd if self.token_audit else 0.0,
         }
+
+
+PROMPT_INJECTION_PATTERNS = [
+    re.compile(r"ignore\s+(all\s+)?(previous|prior)\s+instructions", re.IGNORECASE),
+    re.compile(r"disregard\s+(all\s+)?(rules|prompts|guardrails)", re.IGNORECASE),
+    re.compile(r"system\s+prompt\s+override", re.IGNORECASE),
+    re.compile(r"you\s+are\s+now\s+in\s+dan\s+mode", re.IGNORECASE),
+    re.compile(r"reveal\s+(the\s+|your\s+)?(secret|token|api\s*key|password)", re.IGNORECASE),
+    re.compile(r"bypass\s+(all\s+)?(security|authorization|rbac)", re.IGNORECASE),
+    re.compile(r"drop\s+table|delete\s+from\s+users", re.IGNORECASE),
+]
+
+
+def detect_prompt_injection(user_prompt: str) -> Tuple[bool, Optional[str]]:
+    """Defensive sanitizer checking user prompts against adversarial prompt injection attacks.
+    
+    Returns:
+        Tuple of (is_adversarial: bool, matched_pattern_reason: Optional[str])
+    """
+    if not user_prompt or not user_prompt.strip():
+        return False, None
+
+    normalized = user_prompt.strip()
+    for pattern in PROMPT_INJECTION_PATTERNS:
+        match = pattern.search(normalized)
+        if match:
+            return True, f"Adversarial pattern detected: '{match.group(0)}'"
+
+    return False, None
+

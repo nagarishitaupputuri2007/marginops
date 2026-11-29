@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.mongo import close_mongo_client
 from app.core.redis import close_redis_client
+from app.core.rate_limiter import RateLimitMiddleware
 from app.api.v1.router import api_router
 
 
@@ -34,6 +35,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+# Apply Rate Limiting Middleware (Sliding Window, 120 req/min, HTTP 429 RFC compliant)
+app.add_middleware(
+    RateLimitMiddleware,
+    max_requests=120,
+    window_seconds=60,
 )
 
 # Mount API Routers

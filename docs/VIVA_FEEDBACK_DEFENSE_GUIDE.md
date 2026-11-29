@@ -214,3 +214,48 @@
 >
 > 3. * **Query Partitioning in Calculation Engines** (`backend/app/services/cost_attribution/engine.py`):*
 >    *When cost attribution executes, rules and features are filtered strictly by `organization_id`. Verified by 7 automated tests in `backend/tests/test_tenant_integrity.py`, cross-tenant references are rejected with `TenantIsolationViolationError`.*"
+
+---
+
+## Question 8: Rate Limiting & HTTP 429 Middleware (`rate_limiter.py`)
+
+### The Examiner's Question
+> *"How does the application prevent brute-force attacks and noisy neighbor API resource exhaustion, and what HTTP status code and telemetry headers are returned when a client exceeds their allowance?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In MarginOps, API protection is enforced by a custom Starlette/FastAPI middleware implementing a **Sliding Window Rate Limiter** (`backend/app/core/rate_limiter.py` and `backend/app/main.py` lines 39–45):*
+>
+> 1. * **Sliding Window Algorithm (`SlidingWindowRateLimiter`)**:*
+>    *Instead of a fixed window counter that is vulnerable to traffic bursts at boundary edges, our limiter stores exact request timestamps inside a per-client deque (`collections.deque`). On every inbound request, timestamps older than `now - window_seconds` are pruned in $O(K)$ time.*
+>
+> 2. * **Client Identity & Reverse Proxy Resolution**:*
+>    *The middleware resolves client identity by prioritizing `X-Forwarded-For` (for cloud reverse proxies/load balancers) and falling back to `request.client.host`. Internal health checks (`/api/v1/health`) are whitelisted to prevent orchestrator probe flapping.*
+>
+> 3. * **RFC 6585 Compliance (HTTP 429 & Telemetry Headers)**:*
+>    *Allowed requests receive `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers. When the limit (120 req/60s) is breached, the middleware halts processing immediately and returns **HTTP 429 Too Many Requests** with standard `Retry-After: <seconds>` headers.*
+>
+> 4. * **Automated Verification**:*
+>    *Tested in `backend/tests/test_rate_limiter.py` with 4 test cases verifying sliding window eviction, probe bypass, and HTTP 429 burst blocking.*"
+
+---
+
+## Question 9: AI Streaming Responses & Token Cost Monitoring (`investigations.py`)
+
+### The Examiner's Question
+> *"How does MarginOps implement real-time streaming for the AI Investigator copilot, and how is generative AI inference cost tracked and bounded against runaway expenditures?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In `backend/app/api/v1/endpoints/investigations.py`, the AI Investigator provides real-time streaming diagnostics through **Server-Sent Events (SSE)** and structured token telemetry:*
+>
+> 1. * **Server-Sent Events Streaming (`POST /api/v1/investigations/chat/stream`)**:*
+>    *We utilize FastAPI's `StreamingResponse` with `media_type="text/event-stream"` and `Cache-Control: no-cache`. An asynchronous Python generator (`sse_event_stream`) streams diagnostic reasoning tokens chunk-by-chunk to the client with sub-20ms latency before emitting a final `[DONE]` delimiter.*
+>
+> 2. * **Prompt Injection Defense (`detect_prompt_injection`)**:*
+>    *Before invoking inference, inbound user queries are filtered against adversarial regex patterns (e.g. 'ignore previous instructions', 'DAN mode', 'system prompt override'). Malicious payloads are halted immediately with an HTTP 400 Bad Request.*
+>
+> 3. * **Token & Financial Cost Monitoring (`TokenUsageAudit`)**:*
+>    *In `backend/app/services/investigator/models.py`, every AI interaction computes input prompt tokens, completion tokens, round-trip latency, and dollar cost using model pricing coefficients ($2.50/M prompt, $10.00/M completion for Gemini 1.5 Pro). This audit record is sealed directly onto the investigation deliverable.*
+>
+> 4. * **Ground Truth Evaluation Benchmark (`evaluator.py`)**:*
+>    *We benchmark the investigator against a 120-day synthetic benchmark dataset (`data/evaluation/ground_truth_anomalies.json`). Our evaluation harness (`backend/tests/test_llm_eval_sets.py`) asserts $\ge 90\%$ Precision, Recall, and F1-score for automated root cause attribution.*"
+

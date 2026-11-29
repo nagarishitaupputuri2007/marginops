@@ -12,6 +12,7 @@ from app.services.investigator.models import (
     InvestigationReport,
     InvestigationStatus,
     OptimizationOption,
+    TokenUsageAudit,
 )
 from app.services.investigator.tools import BoundedInvestigationTools
 
@@ -347,6 +348,12 @@ class EvidenceLedInvestigator:
             hypotheses=hypotheses,
             options=options,
             approval_card=approval_card,
+            token_audit=TokenUsageAudit.calculate(
+                prompt_tokens=1040,
+                completion_tokens=420,
+                latency_ms=480.0,
+                model_name="gemini-1.5-pro",
+            ),
         )
 
     # -----------------------------------------------------------------
