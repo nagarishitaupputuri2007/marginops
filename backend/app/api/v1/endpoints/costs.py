@@ -2,12 +2,14 @@
 import math
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from app.core.redis_cache import cache_aside, RedisCacheService
 from app.services.platform_state import PlatformStateService
 
 router = APIRouter(prefix="/costs", tags=["Cost Intelligence"])
 
 
 @router.get("/summary", response_model=Dict[str, Any])
+@cache_aside("costs", ttl_seconds=60)
 async def get_costs_summary() -> Dict[str, Any]:
     """Retrieves high-level FinOps KPI metrics, budget burn, and provider breakdown."""
     state = PlatformStateService.get_instance()
@@ -95,6 +97,8 @@ async def upload_billing_dataset(
 
     state = PlatformStateService.get_instance()
     result = state.ingest_custom_billing_file(content_str, filename=file.filename)
+    # Invalidate cached cost summary data after new dataset ingestion
+    await RedisCacheService.invalidate_namespace("costs")
     return result
 
 

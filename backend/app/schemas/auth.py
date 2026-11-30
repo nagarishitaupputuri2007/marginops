@@ -40,3 +40,11 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in_seconds: int
     user: UserProfileResponse
+
+
+class OAuthLoginRequest(BaseModel):
+    """Payload for 3rd-party OAuth login exchange (Google / GitHub)."""
+    provider: str = Field(..., description="OAuth provider: 'google' or 'github'")
+    auth_code: str = Field(..., min_length=4, description="Authorization code or ID token")
+    redirect_uri: Optional[str] = Field(default=None, description="OAuth redirect callback URI")
+

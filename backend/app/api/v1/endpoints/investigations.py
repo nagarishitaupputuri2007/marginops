@@ -12,6 +12,7 @@ from app.services.investigator import (
     InvestigationReport,
 )
 from app.services.investigator.models import TokenUsageAudit, detect_prompt_injection
+from app.services.investigator.rag_engine import finops_vector_store
 from app.services.platform_state import PlatformStateService
 
 router = APIRouter(prefix="/investigations", tags=["AI Investigator & Governance"])
@@ -217,3 +218,52 @@ async def stream_copilot_investigation(req: CopilotChatRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class RAGRetrievalRequest(BaseModel):
+    """Payload for semantic vector search over FinOps knowledge corpus."""
+    query: str = Field(..., min_length=2, example="How to eliminate idle RDS database replicas?")
+    top_k: int = Field(default=3, ge=1, le=10)
+
+
+class RAGChunkResponse(BaseModel):
+    """Dense vector search match result with cosine similarity score."""
+    chunk_id: str
+    category: str
+    title: str
+    source: str
+    content: str
+    similarity_score: float
+
+
+class RAGRetrievalResponse(BaseModel):
+    """Grounded semantic retrieval deliverable with ranked results."""
+    query: str
+    total_retrieved: int
+    chunks: List[RAGChunkResponse]
+
+
+@router.post("/rag/retrieve", response_model=RAGRetrievalResponse)
+async def retrieve_rag_context(req: RAGRetrievalRequest) -> RAGRetrievalResponse:
+    """RAG Vector Retrieval endpoint using Cosine Similarity over FinOps Standards.
+    
+    Grounds AI diagnostics against AWS Well-Architected Framework and FinOps Foundation principles.
+    """
+    matches = finops_vector_store.retrieve(req.query, top_k=req.top_k)
+    response_chunks = [
+        RAGChunkResponse(
+            chunk_id=chunk.chunk_id,
+            category=chunk.category,
+            title=chunk.title,
+            source=chunk.source,
+            content=chunk.content,
+            similarity_score=score,
+        )
+        for chunk, score in matches
+    ]
+    return RAGRetrievalResponse(
+        query=req.query,
+        total_retrieved=len(response_chunks),
+        chunks=response_chunks,
+    )
+

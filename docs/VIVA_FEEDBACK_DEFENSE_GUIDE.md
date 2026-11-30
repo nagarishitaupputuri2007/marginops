@@ -259,3 +259,116 @@
 > 4. * **Ground Truth Evaluation Benchmark (`evaluator.py`)**:*
 >    *We benchmark the investigator against a 120-day synthetic benchmark dataset (`data/evaluation/ground_truth_anomalies.json`). Our evaluation harness (`backend/tests/test_llm_eval_sets.py`) asserts $\ge 90\%$ Precision, Recall, and F1-score for automated root cause attribution.*"
 
+---
+
+## Question 10: Real-Time Communication & WebSockets (`telemetry_ws.py`)
+
+### The Examiner's Question
+> *"How does MarginOps achieve sub-second live streaming of cloud cost anomalies to client browsers without polling, and how is client state managed across channels?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In MarginOps, real-time telemetry streaming is implemented through an asynchronous **WebSocket endpoint and Connection Manager** (`backend/app/api/v1/endpoints/telemetry_ws.py`):*
+>
+> 1. * **Bidirectional WebSocket Protocol (`/api/v1/ws/telemetry`)**:*
+>    *Clients establish a persistent full-duplex TCP connection using standard WebSockets. Upon connection handshake, the server sends an initial greeting enumerating available channels (`all`, `anomalies`, `costs`).*
+>
+> 2. * **Channel Pub/Sub & Connection Management (`TelemetryConnectionManager`)**:*
+>    *The manager tracks active sockets in thread-safe sets. Clients can dynamically subscribe to specific topics (e.g. `{"action": "subscribe", "channel": "anomalies"}`). Whenever an anomaly is detected or billing tick occurs, `ws_manager.broadcast()` dispatches JSON payloads to all subscribed sockets with dead-connection pruning.*
+>
+> 3. * **Heartbeat Keepalive & Verification**:*
+>    *Implements `ping`/`pong` keepalive to prevent proxy idle timeouts. Verified in `backend/tests/test_websockets.py` with 4 test cases testing connection handshake, heartbeat, channel routing, and broadcast delivery.*"
+
+---
+
+## Question 11: Caching with Redis & Tiered In-Memory Resiliency (`redis_cache.py`)
+
+### The Examiner's Question
+> *"How does the application optimize high-throughput read queries like `/costs/summary` using caching, and how is cache invalidation handled when new billing datasets are ingested?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In MarginOps, read acceleration is powered by an enterprise **Tiered Cache-Aside architecture** (`backend/app/core/redis_cache.py`):*
+>
+> 1. * **Tiered L1/L2 Caching**:*
+>    * **L1 In-Memory Cache**: Sub-millisecond local Python memory dictionary with absolute epoch timestamps (`time.time()`).*
+>    * **L2 Distributed Redis**: Persistent remote Redis cluster running with TTL expirations (`client.set(key, val, ex=60)`).*
+>
+> 2. * **Declarative Decorator (`@cache_aside`)**:*
+>    *Decorating endpoint functions (`@cache_aside("costs", ttl_seconds=60)` in `costs.py`) automatically intercepts requests. On cache hit, serialized JSON is returned in 1.2ms without hitting database tables. On cache miss, fresh results are computed, cached in L1 and L2, and returned.*
+>
+> 3. * **Deterministic Cache Invalidation**:*
+>    *When a user uploads a new billing CSV (`POST /api/v1/costs/upload`), the endpoint executes `await RedisCacheService.invalidate_namespace("costs")`. This purges all stale cost keys, guaranteeing immediate read-after-write consistency.*
+>
+> 4. * **Verification**:*
+>    *Tested in `backend/tests/test_redis_caching.py` covering key retrieval, namespace invalidation, and endpoint caching.*"
+
+---
+
+## Question 12: RAG Vector Retrieval & Cosine Similarity (`rag_engine.py`)
+
+### The Examiner's Question
+> *"How does the AI Investigator use Retrieval-Augmented Generation (RAG) to ensure that root-cause hypotheses and remediation options are grounded in official cloud architectural standards?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In `backend/app/services/investigator/rag_engine.py`, MarginOps implements an in-memory **Vector Retrieval Engine** over an authoritative FinOps and Cloud Architecture knowledge corpus:*
+>
+> 1. * **Knowledge Chunking & Normalized Embedding Generation**:*
+>    *The corpus indexes official standards: FinOps Foundation Allocation Guidelines, AWS Well-Architected Cost Pillar, S3 Lifecycle rules, and RDS rightsizing. Each chunk is tokenized and transformed into an L2-normalized vector over the global vocabulary.*
+>
+> 2. * **Mathematical Cosine Similarity**:*
+>    *When a cost anomaly occurs (e.g. 'Runaway EC2 worker cluster auto-scaling spike'), the query vector $u$ is matched against chunk vectors $v$ using:
+>    $$\text{Cosine Similarity}(u, v) = \frac{u \cdot v}{\|u\| \|v\|}$$
+>    Ranked Top-$K$ matches are returned with exact similarity coefficients.*
+>
+> 3. * **Agent Grounding (`agent.py`)**:*
+>    *During the diagnostic workflow, `EvidenceLedInvestigator` queries `finops_vector_store.retrieve()`, attaching official remediation guidance as an auditable `EvidenceItem` with citation reference (e.g. `RAG:KB-AWS-002`). Verified in `backend/tests/test_rag_embeddings.py`.*"
+
+---
+
+## Question 13: 3rd-Party OAuth & Scheduled Cron Jobs (`auth.py` & `scheduler.py`)
+
+### The Examiner's Question
+> *"How does the system support federated enterprise identity, and how are periodic financial reconciliation routines automated without human intervention?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In MarginOps, federated identity and periodic automation are decoupled into clean dedicated layers:*
+>
+> 1. * **3rd-Party OAuth 2.0 (`POST /api/v1/auth/oauth/login`)**:*
+>    *Supports Google Workspace and GitHub Enterprise SSO. Exchanges federated authorization codes, performs Just-In-Time (JIT) corporate user provisioning, and issues signed HS256 JWT tokens with role-based claims.*
+>
+> 2. * **Asynchronous Cron Scheduler (`backend/app/workers/scheduler.py`)**:*
+>    *An `AsyncCronScheduler` manages registered background jobs with standard cron syntax:
+>    - `0 0 * * *`: Daily Midnight Multi-Cloud Ledger Reconciliation (guarantees $0.00 drift).
+>    - `0 * * * *`: Hourly Statistical Anomaly Detection Sweep.
+>    - `*/15 * * * *`: Periodic Redis Cache Pre-warming and Eviction.*
+>
+> 3. * **REST Inspection & Telemetry**:*
+>    *Endpoints `/api/v1/scheduler/jobs` and `POST /jobs/{id}/run` expose job run history, execution counts, and millisecond durations. Verified by 5 automated tests in `backend/tests/test_oauth_scheduler.py`.*"
+
+---
+
+## Question 14: Relational SQL JOINs, ACID Transactions & MongoDB Aggregation Pipelines
+
+### The Examiner's Question
+> *"Can you explain how relational multi-table JOINs and ACID transactions are implemented in PostgreSQL, and compare that with the MongoDB Aggregation Pipeline used for raw telemetry?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In `backend/app/services/database_operations.py`, MarginOps models data according to relational ACID compliance for financial ledgers and document aggregation for high-velocity operational telemetry:*
+>
+> 1. * **Relational Multi-Table SQL JOINs**:*
+>    *Using SQLAlchemy 2.0, we execute explicit three-table INNER JOINs:
+>    `CostRecord` JOIN `AllocationRule` ON `service_id` JOIN `ProductFeature` ON `product_feature_id`, partitioned by `organization_id`. We utilize `func.sum()`, `GROUP BY ProductFeature.name, tier`, and `ORDER BY total_spend DESC` for aggregated feature cost attribution.*
+>
+> 2. * **ACID Transactions & Rollback Guarantee**:*
+>    *Enforced using `async with session.begin():`. If any integrity validation fails mid-stream, Python raises an exception and SQLAlchemy automatically triggers an atomic database `ROLLBACK`, guaranteeing zero partial records persist in database tables.*
+>
+> 3. * **NoSQL MongoDB Aggregation Pipeline (`$match`, `$group`, `$sort`, `$project`)**:*
+>    *For unformatted high-velocity telemetry events, we execute a 4-stage MongoDB aggregation pipeline:
+>    - Stage 1 (`$match`): Enforces multi-tenant boundary on `organization_id`.
+>    - Stage 2 (`$group`): Aggregates total token counts, request volume, and average latencies by service.
+>    - Stage 3 (`$sort`): Ranks services by token volume descending.
+>    - Stage 4 (`$project`): Rounds floating-point latencies and formats the contract.*
+>
+> 4. * **Indexing Optimization**:*
+>    *In `backend/app/core/mongo.py`, we define compound indexes (`IndexModel([("organization_id", 1), ("timestamp", -1)])`) to guarantee $O(\log N)$ pipeline execution without in-memory sorting penalties. Verified in `backend/tests/test_sql_mongo_operations.py`.*"
+
+

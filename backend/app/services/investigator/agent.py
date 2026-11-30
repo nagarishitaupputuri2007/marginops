@@ -15,6 +15,7 @@ from app.services.investigator.models import (
     TokenUsageAudit,
 )
 from app.services.investigator.tools import BoundedInvestigationTools
+from app.services.investigator.rag_engine import finops_vector_store
 
 
 class EvidenceLedInvestigator:
@@ -106,6 +107,20 @@ class EvidenceLedInvestigator:
                     metric_value=anomaly.z_score,
                     observed_date=anomaly.detected_date.isoformat(),
                     citation_ref=f"AnomalyEngine:ZScore:{anomaly.z_score}",
+                )
+            )
+
+        # Tool Query 4 (RAG): Query FinOps Knowledge Base for grounded best practice
+        rag_matches = finops_vector_store.retrieve(f"{anomaly.title} {anomaly.description}", top_k=1)
+        if rag_matches:
+            top_chunk, score = rag_matches[0]
+            evidence.append(
+                EvidenceItem(
+                    evidence_type="rag_knowledge_grounding",
+                    source_system=top_chunk.source,
+                    metric_name=f"semantic_similarity_{score:.2f}",
+                    metric_value=top_chunk.content,
+                    citation_ref=f"RAG:{top_chunk.chunk_id}:{top_chunk.category}",
                 )
             )
 
