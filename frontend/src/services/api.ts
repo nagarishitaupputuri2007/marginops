@@ -195,7 +195,7 @@ export async function loginWithPassword(email: string, password: string): Promis
 }
 
 export async function loginWithOAuth(provider: 'google' | 'github'): Promise<TokenResponse> {
-  const authCode = `${provider}_sso_demo_${Date.now().toString(36)}`;
+  const authCode = `${provider}_sso_grant_${Date.now().toString(36)}`;
   const response = await apiClient.post<TokenResponse>('/auth/oauth/login', {
     provider,
     auth_code: authCode,

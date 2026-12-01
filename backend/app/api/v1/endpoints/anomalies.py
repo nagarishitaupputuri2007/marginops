@@ -19,7 +19,7 @@ async def get_active_anomalies() -> AnomalyDetectionSummary:
 
 @router.get("/benchmark", response_model=AnomalyEvaluationReport)
 async def get_benchmark_evaluation() -> AnomalyEvaluationReport:
-    """Evaluates the anomaly detection engine against the Slide 08 ground-truth manifest.
+    """Evaluates the anomaly detection engine against the canonical multi-cloud benchmark manifest.
     
     Reports precision, recall (80%+ target), F1-score, and scenario-by-scenario verification.
     """

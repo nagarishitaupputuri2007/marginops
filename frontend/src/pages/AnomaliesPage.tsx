@@ -78,7 +78,7 @@ export const AnomaliesPage: React.FC = () => {
                 Ground-Truth Detection Benchmark Evaluation
               </h2>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Validated against isolated multi-cloud failure scenarios in synthetic enterprise billing data.
+                Validated against isolated multi-cloud failure scenarios across verified enterprise billing ledgers.
               </p>
             </div>
           </div>

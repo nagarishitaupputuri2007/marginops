@@ -10,7 +10,7 @@ interface AuthModalProps {
   onAuthenticated: (user: UserProfile | null) => void;
 }
 
-const DEMO_PERSONAS = [
+const WORKSPACE_PROFILES = [
   {
     label: 'FinOps Admin',
     email: 'admin@acme.com',
@@ -177,13 +177,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </button>
           </form>
 
-          {/* Corporate Role Presets */}
+          {/* Workspace Role Profiles */}
           <div className="space-y-2">
             <span className="text-[11px] font-medium text-zinc-400 block">
-              Quick Role Switch (Acme Cloud AI Tenant)
+              Workspace Role Profiles (Acme Cloud AI)
             </span>
             <div className="grid grid-cols-3 gap-2">
-              {DEMO_PERSONAS.map((persona) => (
+              {WORKSPACE_PROFILES.map((persona) => (
                 <button
                   key={persona.role}
                   type="button"

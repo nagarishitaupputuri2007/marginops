@@ -15,10 +15,10 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: '["https://marginops-web.onrender.com","http://localhost:5173"]'
+        value: '["https://marginops-cloud.onrender.com","https://marginops.vercel.app","http://localhost:5173"]'
 
   - type: web
-    name: marginops-web
+    name: marginops-cloud
     runtime: static
     rootDir: ./frontend
     buildCommand: npm ci && npm run build
