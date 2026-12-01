@@ -56,16 +56,18 @@ services:
     environment:
       - APP_NAME=MarginOps
       - ENVIRONMENT=production
-      - POSTGRES_SERVER=postgres
+      - SECRET_KEY=${SECRET_KEY:-marginops_enterprise_jwt_secret_key_2026_acme_cloud_ai_secure}
+      - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_USER=marginops
       - POSTGRES_PASSWORD=marginops_secret
       - POSTGRES_DB=marginops
-      - MONGODB_HOST=mongodb
-      - MONGODB_PORT=27017
-      - MONGODB_DB_NAME=marginops_telemetry
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - MONGODB_URL=mongodb://mongodb:27017
+      - MONGODB_DB=marginops_telemetry
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - CORS_ORIGINS=["http://localhost","http://localhost:5173","http://127.0.0.1:5173"]
     depends_on:
       postgres:
         condition: service_healthy

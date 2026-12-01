@@ -287,3 +287,82 @@ export interface InvestigationReport {
   options: OptimizationOption[];
   approval_card?: ApprovalActionCard;
 }
+
+export type UserRole = 'FINOPS_ADMIN' | 'FINOPS_ENGINEER' | 'FINANCE_VIEWER';
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  organization_id: string;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: UserProfile;
+}
+
+export interface TokenUsageAudit {
+  model_name: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  latency_ms: number;
+}
+
+export interface RAGCitation {
+  chunk_id: string;
+  category?: string;
+  title: string;
+  source: string;
+  content?: string;
+  similarity_score: number;
+}
+
+export interface CronJobStatus {
+  job_id: string;
+  name: string;
+  cron_expression: string;
+  description: string;
+  is_enabled: boolean;
+  last_run_at?: string;
+  next_run_at?: string;
+  last_status: string;
+  execution_count: number;
+  last_duration_ms: number;
+  last_result_summary: Record<string, any>;
+}
+
+export interface TelemetryAnnotation {
+  id: string;
+  organization_id: string;
+  service_name: string;
+  severity: 'info' | 'warning' | 'critical';
+  note: string;
+  author_email: string;
+  resolved: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BillingPlan {
+  plan_id: string;
+  name: string;
+  monthly_price_usd: number;
+  included_cloud_accounts: number;
+  features: string[];
+}
+
+export interface SubscriptionStatus {
+  organization_id: string;
+  plan: BillingPlan;
+  status: string;
+  last_payment_session_id: string;
+  updated_at: string;
+}

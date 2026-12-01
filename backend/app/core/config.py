@@ -52,5 +52,12 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 
+    # External LLM & 3rd-Party Integrations (Optional: graceful deterministic fallback if unset)
+    GEMINI_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    SLACK_WEBHOOK_URL: str = ""
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = "whsec_marginops_dev_signing_secret_2026"
+
 
 settings = Settings()

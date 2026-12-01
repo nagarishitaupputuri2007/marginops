@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
   Layers,
@@ -9,10 +9,43 @@ import {
   Bot,
   ShieldCheck,
   CheckCircle2,
+  Sliders,
+  KeyRound,
 } from 'lucide-react';
+import { AuthModal } from '@/components/AuthModal';
+import { fetchCurrentUser, getStoredToken } from '@/services/api';
+import type { UserProfile } from '@/types/api';
 
 export const RootLayout: React.FC = () => {
   const location = useLocation();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+
+  useEffect(() => {
+    if (getStoredToken()) {
+      fetchCurrentUser()
+        .then(setCurrentUser)
+        .catch(() => setCurrentUser(null));
+    }
+  }, []);
+
+  useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const wsUrl = `${protocol}://${window.location.host}/api/v1/ws/telemetry`;
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(wsUrl);
+      socket.onopen = () => setWsConnected(true);
+      socket.onclose = () => setWsConnected(false);
+      socket.onerror = () => setWsConnected(false);
+    } catch {
+      setWsConnected(false);
+    }
+    return () => {
+      socket?.close();
+    };
+  }, []);
 
   const navItems = [
     { label: 'Overview', path: '/', icon: LayoutDashboard },
@@ -20,6 +53,7 @@ export const RootLayout: React.FC = () => {
     { label: 'Unit Economics', path: '/unit-economics', icon: TrendingUp },
     { label: 'Anomalies & Radar', path: '/anomalies', icon: AlertCircle },
     { label: 'AI Investigator', path: '/investigator', icon: Bot },
+    { label: 'Operations', path: '/operations', icon: Sliders },
   ];
 
   const currentRoute = navItems.find((item) => item.path === location.pathname) || navItems[0];
@@ -96,19 +130,33 @@ export const RootLayout: React.FC = () => {
             </div>
           </div>
 
-          {/* User Profile Bar */}
-          <div className="flex items-center justify-between pt-1 text-xs text-zinc-300">
+          {/* User Profile & RBAC Session Bar */}
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className="w-full flex items-center justify-between pt-2 text-xs text-zinc-300 hover:text-white transition text-left group"
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-7 w-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-200 font-semibold text-[11px] shrink-0">
-                NR
+                {currentUser
+                  ? currentUser.full_name
+                      .split(' ')
+                      .map((p) => p[0])
+                      .join('')
+                      .slice(0, 2)
+                  : 'NR'}
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-xs font-medium text-zinc-200 truncate">Naga Rishita</span>
-                <span className="text-[10px] text-zinc-400 truncate">FinOps Architect</span>
+                <span className="text-xs font-medium text-zinc-200 truncate">
+                  {currentUser ? currentUser.full_name : 'Naga Rishita'}
+                </span>
+                <span className="text-[10px] text-zinc-400 truncate font-mono">
+                  {currentUser ? currentUser.role : 'Sign In / Switch Role'}
+                </span>
               </div>
             </div>
-            <div className="h-2 w-2 rounded-full bg-emerald-500/80" title="Session Authenticated"></div>
-          </div>
+            <KeyRound className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-200 shrink-0" />
+          </button>
         </div>
       </aside>
 
@@ -124,8 +172,14 @@ export const RootLayout: React.FC = () => {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-              <span className="font-medium">All 5 Engines Operational</span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  wsConnected ? 'bg-emerald-400' : 'bg-zinc-400'
+                }`}
+              ></span>
+              <span className="font-medium">
+                {wsConnected ? 'Live Telemetry Stream' : 'All 5 Engines Operational'}
+              </span>
             </div>
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/60 border border-zinc-800/80 text-[11px] text-zinc-400 font-mono">
               <ShieldCheck className="h-3.5 w-3.5 text-zinc-400" />
@@ -139,6 +193,13 @@ export const RootLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        currentUser={currentUser}
+        onAuthenticated={setCurrentUser}
+      />
     </div>
   );
 };

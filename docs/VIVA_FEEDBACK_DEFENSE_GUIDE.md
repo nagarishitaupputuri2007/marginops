@@ -371,4 +371,36 @@
 > 4. * **Indexing Optimization**:*
 >    *In `backend/app/core/mongo.py`, we define compound indexes (`IndexModel([("organization_id", 1), ("timestamp", -1)])`) to guarantee $O(\log N)$ pipeline execution without in-memory sorting penalties. Verified in `backend/tests/test_sql_mongo_operations.py`.*"
 
+---
+
+## Question 15: MongoDB Full CRUD Lifecycle (`mongo_crud.py`, `telemetry.py`)
+
+### The Examiner's Question
+> *"How does MarginOps perform asynchronous Create, Read, Update, and Delete (CRUD) operations on unstructured operational telemetry annotations in MongoDB?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In `backend/app/services/mongo_crud.py` and `backend/app/api/v1/endpoints/telemetry.py`, `MongoTelemetryAnnotationService` manages operational annotations on the `telemetry_annotations` collection using the official async PyMongo driver:*
+>
+> 1. * **Create (`POST /api/v1/telemetry/annotations`)**: Inserts typed annotation documents (`insert_one`) scoped by `organization_id`, `service_name`, and severity.*
+> 2. * **Read (`GET /api/v1/telemetry/annotations`)**: Queries tenant-isolated documents with optional service filtering (`find` + `.sort("created_at", -1)`).*
+> 3. * **Update (`PATCH /api/v1/telemetry/annotations/{id}`)**: Uses `$set` partial atomic updates (`update_one`) to mark incidents `resolved` or revise severity.*
+> 4. * **Delete (`DELETE /api/v1/telemetry/annotations/{id}`)**: Removes resolved/archived notes via `delete_one` scoped to the organization partition key.*
+> 5. * **Live UI Integration**: Exposed on the `/operations` page (`frontend/src/pages/OperationsPage.tsx`) and verified end-to-end in `backend/tests/test_integrations_mongo_billing.py`.*"
+
+---
+
+## Question 16: External LLM Gateway, 3rd-Party Webhooks & Payment Gateway Integration
+
+### The Examiner's Question
+> *"How are external LLM providers, 3rd-party alert webhooks, and commercial SaaS payment processing integrated securely without breaking offline/CI tests?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"In `backend/app/services/integrations.py` and `backend/app/api/v1/endpoints/billing.py`, MarginOps isolates external SaaS APIs behind environment-driven adapters:*
+>
+> 1. * **LLM API Gateway (`LLMGatewayClient`)**: Dispatches async `httpx` requests to Google Gemini (`generativelanguage.googleapis.com`) or OpenAI (`api.openai.com`) when `GEMINI_API_KEY` or `OPENAI_API_KEY` is configured, grounding every prompt with Top-K RAG chunks (`finops_vector_store.retrieve`). If unconfigured, it falls back deterministically to evidence synthesis.*
+> 2. * **3rd-Party Slack Alert Dispatcher (`SlackWebhookDispatcher`)**: Formats structured Block Kit payloads and sends them over `httpx` when `SLACK_WEBHOOK_URL` is present, or returns a verified `dry_run` preview.*
+> 3. * **Payment Gateway & Webhook Verification (`billing.py`)**: Exposes `/api/v1/billing/plans`, `/checkout`, and `/webhook`. Inbound `checkout.session.completed` webhooks verify `X-MarginOps-Signature` using constant-time `hmac.compare_digest` over HMAC-SHA256 digests (`compute_webhook_signature`) to prevent spoofing and replay tampering.*
+> 4. * **Deployment & CI/CD**: Verified across 177 automated backend tests in GitHub Actions (`.github/workflows/ci.yml`), plus turnkey Docker Compose (`docker-compose.yml`), Render (`render.yaml`), and Vercel (`frontend/vercel.json`) manifests.*"
+
+
 

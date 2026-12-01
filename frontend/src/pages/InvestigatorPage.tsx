@@ -5,7 +5,9 @@ import {
   approveInvestigation,
   rejectInvestigation,
   dismissInvestigation,
+  streamCopilotQuery,
 } from '@/services/api';
+import type { RAGCitation, TokenUsageAudit } from '@/types/api';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -15,6 +17,9 @@ import {
   Fingerprint,
   Terminal,
   Bot,
+  Send,
+  Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const InvestigatorPage: React.FC = () => {
@@ -22,6 +27,17 @@ export const InvestigatorPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>('');
   const [reviewerEmail, setReviewerEmail] = useState<string>('finops-lead@acme.com');
   const [reviewNotes, setReviewNotes] = useState<string>('Approved per Q3 infrastructure optimization policy');
+
+  // Interactive SSE Streaming Copilot State
+  const [copilotQuery, setCopilotQuery] = useState<string>(
+    'Why did AmazonBedrock inference cost spike and what FinOps standard applies?'
+  );
+  const [copilotStreamText, setCopilotStreamText] = useState<string>('');
+  const [copilotPhase, setCopilotPhase] = useState<string>('');
+  const [copilotCitations, setCopilotCitations] = useState<RAGCitation[]>([]);
+  const [copilotAudit, setCopilotAudit] = useState<TokenUsageAudit | null>(null);
+  const [copilotError, setCopilotError] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState<boolean>(false);
 
   const { data: investigations, isLoading } = useQuery({
     queryKey: ['investigations-list'],
@@ -86,6 +102,35 @@ export const InvestigatorPage: React.FC = () => {
     });
   };
 
+  const handleStreamCopilot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (copilotQuery.trim().length < 2 || isStreaming) return;
+
+    setIsStreaming(true);
+    setCopilotError(null);
+    setCopilotStreamText('');
+    setCopilotCitations([]);
+    setCopilotAudit(null);
+    setCopilotPhase('Initializing RAG & Telemetry Stream...');
+
+    try {
+      await streamCopilotQuery(copilotQuery.trim(), {
+        onPhase: (msg) => setCopilotPhase(msg),
+        onCitations: (cites) => setCopilotCitations(cites),
+        onToken: (tok) => setCopilotStreamText((prev) => prev + tok),
+        onAudit: (audit) => {
+          setCopilotAudit(audit);
+          setCopilotPhase('Stream Completed');
+        },
+      });
+    } catch (err: any) {
+      setCopilotError(err?.message || 'Copilot streaming query failed.');
+      setCopilotPhase('');
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Executive Header */}
@@ -110,6 +155,76 @@ export const InvestigatorPage: React.FC = () => {
             Safety Policy: <span className="font-medium text-zinc-200">Zero Mutation Without Cryptographic Signature</span>
           </span>
         </div>
+      </div>
+
+      {/* Live SSE Streaming Copilot & RAG Retrieval Console */}
+      <div className="rounded-xl border border-zinc-800/80 bg-[#0d0e15] p-5 space-y-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-zinc-400" />
+              Interactive FinOps Copilot (SSE Streaming & RAG Citations)
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Real-time token streaming grounded against FinOps standards with prompt-injection screening and token telemetry.
+            </p>
+          </div>
+          {copilotAudit && (
+            <div className="px-3 py-1 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-[11px] text-zinc-300">
+              {copilotAudit.total_tokens} tok • ${copilotAudit.estimated_cost_usd.toFixed(5)} •{' '}
+              {copilotAudit.model_name}
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleStreamCopilot} className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={copilotQuery}
+            onChange={(e) => setCopilotQuery(e.target.value)}
+            placeholder="Ask FinOps AI about root causes, S3 lifecycle, RDS waste, or Bedrock token surges..."
+            className="flex-1 px-3.5 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+          />
+          <button
+            type="submit"
+            disabled={isStreaming || copilotQuery.trim().length < 2}
+            className="px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-900 text-xs font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-50 shrink-0"
+          >
+            <Send className="h-3.5 w-3.5" />
+            {isStreaming ? 'Streaming Tokens...' : 'Analyze Stream'}
+          </button>
+        </form>
+
+        {copilotError && (
+          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{copilotError}</span>
+          </div>
+        )}
+
+        {(copilotPhase || copilotStreamText) && (
+          <div className="p-4 rounded-lg bg-zinc-900/60 border border-zinc-800 space-y-3 text-xs">
+            {copilotPhase && (
+              <div className="text-[11px] font-mono text-zinc-400">{copilotPhase}</div>
+            )}
+            {copilotStreamText && (
+              <p className="text-zinc-200 leading-relaxed">{copilotStreamText}</p>
+            )}
+            {copilotCitations.length > 0 && (
+              <div className="pt-2 border-t border-zinc-800 flex flex-wrap gap-2">
+                {copilotCitations.map((cite) => (
+                  <span
+                    key={cite.chunk_id}
+                    className="px-2.5 py-1 rounded-md bg-[#12141e] border border-zinc-800 font-mono text-[10px] text-zinc-300"
+                    title={cite.source}
+                  >
+                    {cite.chunk_id} • {cite.title} ({(cite.similarity_score * 100).toFixed(0)}%)
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

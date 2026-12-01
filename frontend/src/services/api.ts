@@ -3,22 +3,54 @@ import type {
   AnomalyDetectionSummary,
   ApprovalActionCard,
   BenchmarkReport,
+  BillingPlan,
   CostAttributionSummary,
   CostExplorerResponse,
+  CronJobStatus,
   HealthResponse,
   InvestigationReport,
   KpiSummary,
+  RAGCitation,
   SpendForecastReport,
+  SubscriptionStatus,
+  TelemetryAnnotation,
+  TokenResponse,
+  TokenUsageAudit,
   UnitEconomicsReport,
+  UserProfile,
 } from '@/types/api';
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const AUTH_TOKEN_KEY = 'marginops_access_token';
+
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api/v1',
+  baseURL: API_BASE_URL,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Attach JWT Bearer token to outbound API requests when authenticated
+apiClient.interceptors.request.use((config) => {
+  const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+export function getStoredToken(): string | null {
+  return window.localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (token) {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } else {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  }
+}
 
 // Health check
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -151,6 +183,157 @@ export async function dismissInvestigation(
   const response = await apiClient.post<ApprovalActionCard>(`/investigations/${id}/dismiss`, {
     reviewer_email: reviewerEmail,
     notes,
+  });
+  return response.data;
+}
+
+// Auth & RBAC
+export async function loginWithPassword(email: string, password: string): Promise<TokenResponse> {
+  const response = await apiClient.post<TokenResponse>('/auth/login', { email, password });
+  setStoredToken(response.data.access_token);
+  return response.data;
+}
+
+export async function loginWithOAuth(provider: 'google' | 'github'): Promise<TokenResponse> {
+  const authCode = `${provider}_sso_demo_${Date.now().toString(36)}`;
+  const response = await apiClient.post<TokenResponse>('/auth/oauth/login', {
+    provider,
+    auth_code: authCode,
+  });
+  setStoredToken(response.data.access_token);
+  return response.data;
+}
+
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const response = await apiClient.get<UserProfile>('/auth/me');
+  return response.data;
+}
+
+// Streaming AI Copilot & RAG
+export async function streamCopilotQuery(
+  query: string,
+  handlers: {
+    onPhase?: (message: string) => void;
+    onCitations?: (citations: RAGCitation[]) => void;
+    onToken: (token: string) => void;
+    onAudit?: (audit: TokenUsageAudit) => void;
+  }
+): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL}/investigations/chat/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ query }),
+  });
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      detail = errBody.detail || detail;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new Error(detail);
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new Error('Streaming response body unavailable');
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+
+    for (const rawEvent of events) {
+      const line = rawEvent.trim();
+      if (!line.startsWith('data:')) continue;
+      const dataStr = line.slice(5).trim();
+      if (dataStr === '[DONE]') return;
+
+      try {
+        const parsed = JSON.parse(dataStr);
+        if (parsed.phase === 'inspect' && parsed.message) handlers.onPhase?.(parsed.message);
+        if (parsed.phase === 'citations' && parsed.citations) handlers.onCitations?.(parsed.citations);
+        if (parsed.phase === 'token' && typeof parsed.token === 'string') handlers.onToken(parsed.token);
+        if (parsed.phase === 'audit' && parsed.token_usage) handlers.onAudit?.(parsed.token_usage);
+      } catch {
+        // skip partial SSE frame
+      }
+    }
+  }
+}
+
+// Scheduled Cron Jobs
+export async function fetchScheduledJobs(): Promise<CronJobStatus[]> {
+  const response = await apiClient.get<CronJobStatus[]>('/scheduler/jobs');
+  return response.data;
+}
+
+export async function runScheduledJob(jobId: string): Promise<any> {
+  const response = await apiClient.post(`/scheduler/jobs/${jobId}/run`);
+  return response.data;
+}
+
+// MongoDB Telemetry Annotations CRUD & Aggregations
+export async function fetchTelemetryAnnotations(): Promise<TelemetryAnnotation[]> {
+  const response = await apiClient.get<TelemetryAnnotation[]>('/telemetry/annotations');
+  return response.data;
+}
+
+export async function createTelemetryAnnotation(payload: {
+  service_name: string;
+  severity: 'info' | 'warning' | 'critical';
+  note: string;
+  author_email?: string;
+}): Promise<TelemetryAnnotation> {
+  const response = await apiClient.post<TelemetryAnnotation>('/telemetry/annotations', payload);
+  return response.data;
+}
+
+export async function updateTelemetryAnnotation(
+  id: string,
+  payload: { resolved?: boolean; severity?: 'info' | 'warning' | 'critical'; note?: string }
+): Promise<TelemetryAnnotation> {
+  const response = await apiClient.patch<TelemetryAnnotation>(`/telemetry/annotations/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteTelemetryAnnotation(id: string): Promise<void> {
+  await apiClient.delete(`/telemetry/annotations/${id}`);
+}
+
+export async function fetchTelemetryAggregation(): Promise<any> {
+  const response = await apiClient.get('/telemetry/aggregation');
+  return response.data;
+}
+
+// Billing & SaaS Subscription
+export async function fetchBillingPlans(): Promise<BillingPlan[]> {
+  const response = await apiClient.get<BillingPlan[]>('/billing/plans');
+  return response.data;
+}
+
+export async function fetchSubscription(): Promise<SubscriptionStatus> {
+  const response = await apiClient.get<SubscriptionStatus>('/billing/subscription');
+  return response.data;
+}
+
+export async function createBillingCheckout(planId: string, customerEmail: string): Promise<any> {
+  const response = await apiClient.post('/billing/checkout', {
+    plan_id: planId,
+    customer_email: customerEmail,
   });
   return response.data;
 }

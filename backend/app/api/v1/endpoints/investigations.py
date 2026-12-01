@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.services.integrations import LLMGatewayClient
 from app.services.investigator import (
     ApprovalActionCard,
     InvestigationReport,
@@ -16,6 +17,16 @@ from app.services.investigator.rag_engine import finops_vector_store
 from app.services.platform_state import PlatformStateService
 
 router = APIRouter(prefix="/investigations", tags=["AI Investigator & Governance"])
+
+
+def _assert_safe_prompt(query: str) -> None:
+    """Rejects adversarial prompt injection attempts uniformly before LLM execution."""
+    is_adversarial, reason = detect_prompt_injection(query)
+    if is_adversarial:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Adversarial prompt injection rejected: {reason}",
+        )
 
 
 class InvestigationDecisionRequest(BaseModel):
@@ -33,9 +44,11 @@ class CopilotChatRequest(BaseModel):
 class CopilotStructuredResponse(BaseModel):
     """Deterministic structured output conforming to enterprise Pydantic schema."""
     query: str
+    provider: str = "marginops-grounded-synthesizer"
     diagnosis: str
     confidence_score: float
     recommended_action: str
+    citations: List[dict] = Field(default_factory=list)
     token_usage: TokenUsageAudit
 
 
@@ -128,45 +141,18 @@ async def dismiss_investigation(
 async def query_copilot_structured(req: CopilotChatRequest) -> CopilotStructuredResponse:
     """Natural Language FinOps Copilot query returning validated Structured Outputs.
     
-    Includes prompt injection defense and comprehensive token/cost telemetry.
+    Includes prompt injection defense, RAG grounding, external LLM dispatch, and token telemetry.
     """
-    # 1. Prompt Injection Defenses
-    is_adversarial, reason = detect_prompt_injection(req.query)
-    if is_adversarial:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Adversarial prompt injection rejected: {reason}",
-        )
-
-    # 2. Context Retrieval & Structured Diagnostic Synthesis
-    state = PlatformStateService.get_instance()
-    investigations = state.get_investigations()
-    primary = investigations[0] if investigations else None
-
-    prompt_tokens = len(req.query.split()) * 4 + 180
-    completion_tokens = 95
-    token_usage = TokenUsageAudit.calculate(
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        latency_ms=280.0,
-        model_name="gemini-1.5-pro",
-    )
-
-    diagnosis = (
-        f"Correlated telemetry confirms {primary.anomaly_title if primary else 'cost surge'} "
-        f"driven by unindexed tenant vector query spikes."
-    )
-    recommended_action = (
-        primary.options[0].description if primary and primary.options
-        else "Implement semantic caching and token limit tiering."
-    )
-
+    _assert_safe_prompt(req.query)
+    result = await LLMGatewayClient.diagnose(req.query)
     return CopilotStructuredResponse(
         query=req.query,
-        diagnosis=diagnosis,
-        confidence_score=0.94,
-        recommended_action=recommended_action,
-        token_usage=token_usage,
+        provider=result["provider"],
+        diagnosis=result["diagnosis"],
+        confidence_score=result["confidence_score"],
+        recommended_action=result["recommended_action"],
+        citations=result["citations"],
+        token_usage=result["token_usage"],
     )
 
 
@@ -174,38 +160,25 @@ async def query_copilot_structured(req: CopilotChatRequest) -> CopilotStructured
 async def stream_copilot_investigation(req: CopilotChatRequest):
     """Server-Sent Events (SSE) streaming endpoint delivering real-time diagnostic tokens.
     
-    Provides incremental streaming tokens, status phases, and final token telemetry payload.
+    Provides incremental streaming tokens, RAG citations, and final token telemetry payload.
     """
-    # 1. Defend against adversarial prompt injections
-    is_adversarial, reason = detect_prompt_injection(req.query)
-    if is_adversarial:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Adversarial prompt injection rejected: {reason}",
-        )
+    _assert_safe_prompt(req.query)
+    diagnosis_result = await LLMGatewayClient.diagnose(req.query)
 
     async def sse_event_stream() -> AsyncGenerator[str, None]:
-        # Stage 1: Diagnostic telemetry ingestion
-        yield f"data: {json.dumps({'phase': 'inspect', 'message': 'Gathering cross-cloud forensic telemetry...'})}\n\n"
-        await asyncio.sleep(0.02)
+        yield f"data: {json.dumps({'phase': 'inspect', 'message': 'Gathering cross-cloud telemetry & RAG standards...'})}\n\n"
+        await asyncio.sleep(0.01)
 
-        # Stage 2: Streaming diagnostic reasoning tokens
-        explanation_tokens = [
-            "Forensic ", "analysis ", "reveals ", "a ", "450% ", "inference ", "surge ",
-            "originating ", "from ", "unpartitioned ", "customer ", "batches ",
-            "in ", "AWS ", "Bedrock. ", "Telemetry ", "confirms ", "healthy ", "token ", "latencies."
-        ]
-        for token in explanation_tokens:
-            yield f"data: {json.dumps({'phase': 'token', 'token': token})}\n\n"
+        if diagnosis_result["citations"]:
+            yield f"data: {json.dumps({'phase': 'citations', 'citations': diagnosis_result['citations']})}\n\n"
+
+        words = diagnosis_result["diagnosis"].split(" ")
+        for idx, word in enumerate(words):
+            chunk = word if idx == len(words) - 1 else f"{word} "
+            yield f"data: {json.dumps({'phase': 'token', 'token': chunk})}\n\n"
             await asyncio.sleep(0.01)
 
-        # Stage 3: Structured token and cost telemetry emission
-        audit = TokenUsageAudit.calculate(
-            prompt_tokens=len(req.query.split()) * 4 + 210,
-            completion_tokens=len(explanation_tokens) * 3,
-            latency_ms=190.0,
-            model_name="gemini-1.5-pro",
-        )
+        audit: TokenUsageAudit = diagnosis_result["token_usage"]
         yield f"data: {json.dumps({'phase': 'audit', 'token_usage': audit.model_dump()})}\n\n"
         yield "data: [DONE]\n\n"
 
@@ -222,7 +195,11 @@ async def stream_copilot_investigation(req: CopilotChatRequest):
 
 class RAGRetrievalRequest(BaseModel):
     """Payload for semantic vector search over FinOps knowledge corpus."""
-    query: str = Field(..., min_length=2, example="How to eliminate idle RDS database replicas?")
+    query: str = Field(
+        ...,
+        min_length=2,
+        json_schema_extra={"example": "How to eliminate idle RDS database replicas?"},
+    )
     top_k: int = Field(default=3, ge=1, le=10)
 
 

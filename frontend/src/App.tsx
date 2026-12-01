@@ -7,6 +7,7 @@ import { CostExplorerPage } from '@/pages/CostExplorerPage';
 import { UnitEconomicsPage } from '@/pages/UnitEconomicsPage';
 import { AnomaliesPage } from '@/pages/AnomaliesPage';
 import { InvestigatorPage } from '@/pages/InvestigatorPage';
+import { OperationsPage } from '@/pages/OperationsPage';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 interface ErrorBoundaryProps {
@@ -89,6 +90,7 @@ export const App: React.FC = () => {
               <Route path="unit-economics" element={<UnitEconomicsPage />} />
               <Route path="anomalies" element={<AnomaliesPage />} />
               <Route path="investigator" element={<InvestigatorPage />} />
+              <Route path="operations" element={<OperationsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
