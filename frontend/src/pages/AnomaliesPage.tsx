@@ -191,37 +191,40 @@ export const AnomaliesPage: React.FC = () => {
           </div>
 
           <div className="h-32 flex items-end gap-1.5 pt-4">
-            {forecast?.forecast_points.map((pt, idx) => {
-              const maxScale = 120;
-              const pointHeight = Math.min(100, Math.max(10, (Number(pt.predicted_amount) / maxScale) * 100));
-              const upper95Height = Math.min(100, (Number(pt.upper_bound_95) / maxScale) * 100);
+            {(() => {
+              const pts = forecast?.forecast_points || [];
+              const maxScale = Math.max(...pts.map((p) => Number(p.upper_bound_95 || 0)), 1) * 1.1;
+              return pts.map((pt, idx) => {
+                const pointHeight = Math.min(100, Math.max(8, (Number(pt.predicted_amount) / maxScale) * 100));
+                const upper95Height = Math.max(pointHeight, Math.min(100, (Number(pt.upper_bound_95) / maxScale) * 100));
 
-              return (
-                <div
-                  key={idx}
-                  className="flex-1 h-full flex flex-col justify-end items-center group relative cursor-pointer min-w-[8px]"
-                >
-                  {/* Confidence Interval Upper Shading */}
+                return (
                   <div
-                    className="w-full bg-zinc-700/30 rounded-t flex flex-col justify-end"
-                    style={{ height: `${upper95Height}%` }}
+                    key={idx}
+                    className="flex-1 h-full flex flex-col justify-end items-center group relative cursor-pointer min-w-[8px]"
                   >
-                    {/* Point Forecast Bar */}
+                    {/* Confidence Interval Upper Shading */}
                     <div
-                      className="w-full bg-zinc-300 rounded-t"
-                      style={{ height: `${(pointHeight / upper95Height) * 100}%` }}
-                    />
+                      className="w-full bg-zinc-700/30 rounded-t flex flex-col justify-end"
+                      style={{ height: `${upper95Height}%` }}
+                    >
+                      {/* Point Forecast Bar */}
+                      <div
+                        className="w-full bg-zinc-300 group-hover:bg-white rounded-t transition-colors"
+                        style={{ height: `${(pointHeight / upper95Height) * 100}%` }}
+                      />
+                    </div>
+                    {/* Tooltip */}
+                    <div className="hidden group-hover:block absolute bottom-full mb-2 bg-zinc-900 border border-zinc-700 p-2.5 rounded-lg shadow-xl text-[10px] text-zinc-100 whitespace-nowrap z-20 font-mono">
+                      <div className="font-semibold text-zinc-300">{pt.forecast_date}</div>
+                      <div className="text-zinc-100">Predicted: ${Number(pt.predicted_amount).toFixed(2)}</div>
+                      <div className="text-zinc-400">80% CI: ${Number(pt.lower_bound_80).toFixed(2)} - ${Number(pt.upper_bound_80).toFixed(2)}</div>
+                      <div className="text-zinc-400">95% CI: ${Number(pt.lower_bound_95).toFixed(2)} - ${Number(pt.upper_bound_95).toFixed(2)}</div>
+                    </div>
                   </div>
-                  {/* Tooltip */}
-                  <div className="hidden group-hover:block absolute bottom-full mb-2 bg-zinc-900 border border-zinc-700 p-2.5 rounded-lg shadow-xl text-[10px] text-zinc-100 whitespace-nowrap z-20 font-mono">
-                    <div className="font-semibold text-zinc-300">{pt.forecast_date}</div>
-                    <div className="text-zinc-100">Predicted: ${Number(pt.predicted_amount).toFixed(2)}</div>
-                    <div className="text-zinc-400">80% CI: ${Number(pt.lower_bound_80).toFixed(2)} - ${Number(pt.upper_bound_80).toFixed(2)}</div>
-                    <div className="text-zinc-400">95% CI: ${Number(pt.lower_bound_95).toFixed(2)} - ${Number(pt.upper_bound_95).toFixed(2)}</div>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              });
+            })()}
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono pt-2 border-t border-zinc-800">

@@ -111,7 +111,9 @@ class UnitEconomicsEngine:
                 }
 
             entry = grouped[feat_id]
-            entry["request_count"] += 1
+            raw_attrs = attrs if isinstance(ev, dict) else ev.attributes
+            batch_weight = int(raw_attrs.get("request_count", 1)) if raw_attrs else 1
+            entry["request_count"] += max(1, batch_weight)
 
             if status_raw == "success":
                 entry["success_count"] += 1

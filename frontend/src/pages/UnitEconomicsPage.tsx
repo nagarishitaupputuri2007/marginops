@@ -159,7 +159,9 @@ export const UnitEconomicsPage: React.FC = () => {
                     <span className="text-2xl font-semibold tracking-tight text-zinc-100">
                       {costVal}
                     </span>
-                    <span className="text-xs text-zinc-400 ml-1.5 font-normal">{m.unit_name}</span>
+                    <span className="text-xs text-zinc-400 ml-1.5 font-normal">
+                      / {m.unit_name === '1k_requests' ? '1k reqs' : m.unit_name === '1m_tokens' ? '1M tokens' : m.unit_name}
+                    </span>
                   </div>
                 </div>
                 <div className="mt-4 pt-3 border-t border-zinc-800/70 flex items-center justify-between text-xs text-zinc-400 font-mono">

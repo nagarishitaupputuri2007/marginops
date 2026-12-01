@@ -179,18 +179,22 @@ export const DashboardPage: React.FC = () => {
                       ${p.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
-                  <span className="font-mono text-zinc-300 font-medium text-xs">{p.share_percent}%</span>
+                  <span className="font-mono text-zinc-300 font-medium text-xs">
+                    {p.amount < 0 ? `${p.share_percent}% (Net EA Credit)` : `${p.share_percent}%`}
+                  </span>
                 </div>
                 <div className="w-full bg-zinc-800/60 h-2 rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      p.provider === 'AWS'
+                      p.amount < 0
+                        ? 'bg-emerald-500/80'
+                        : p.provider === 'AWS'
                         ? 'bg-amber-500/80'
                         : p.provider === 'GCP'
                         ? 'bg-blue-500/80'
                         : 'bg-indigo-500/80'
                     }`}
-                    style={{ width: `${Math.max(0, p.share_percent)}%` }}
+                    style={{ width: `${Math.max(0, Math.abs(p.share_percent))}%` }}
                   />
                 </div>
               </div>
@@ -230,7 +234,7 @@ export const DashboardPage: React.FC = () => {
               <div className="p-3.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
                 <span className="text-[11px] text-zinc-400 block font-medium">30-Day Projected Spend</span>
                 <span className="text-xl font-semibold tracking-tight text-zinc-100 mt-1 block">
-                  ${forecast ? Number(forecast.projected_total_spend).toFixed(2) : '...'}
+                  ${forecast ? Number(forecast.projected_total_spend).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '...'}
                 </span>
                 <span className="text-[11px] text-emerald-400 flex items-center gap-1 mt-1 font-medium">
                   <TrendingDown className="h-3 w-3" /> Trajectory within quarterly budget limit

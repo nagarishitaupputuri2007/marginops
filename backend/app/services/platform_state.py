@@ -135,39 +135,65 @@ class PlatformStateService:
         self._seed_default_users()
 
     def _generate_demo_telemetry(self) -> None:
-        """Generates realistic telemetry event distributions matching the 120-day timeframe."""
+        """Generates realistic enterprise telemetry distributions matching the 120-day timeframe."""
         feat_search = self._features[0]["id"]
         feat_copilot = self._features[1]["id"]
+        feat_cost_intel = self._features[2]["id"]
         feat_detector = self._features[3]["id"]
+        feat_optimizer = self._features[4]["id"]
 
         self._telemetry_events = [
-            # High-volume search telemetry (240k requests)
+            # High-volume search telemetry (1,450,000 API requests -> ~$1.48/kReq)
             TelemetryEvent(
                 organization_id=self.organization_id,
                 product_feature_id=feat_search,
                 event_type=TelemetryEventType.API_REQUEST,
+                provider="aws",
                 status=TelemetryStatus.SUCCESS,
                 latency_ms=38.5,
-                attributes={"customer_id": "cust-enterprise-1"},
+                attributes={"customer_id": "cust-enterprise-1", "request_count": 1450000},
             ),
-            # AI Inference on Copilot (18M tokens)
+            # AI Inference on Copilot (920,000 requests -> ~$6.30/kReq, 18M tokens -> $322.22/MTok)
             TelemetryEvent(
                 organization_id=self.organization_id,
                 product_feature_id=feat_copilot,
                 event_type=TelemetryEventType.LLM_INFERENCE,
+                provider="aws",
                 ai_model="anthropic.claude-3-5-sonnet",
                 tokens=TokenUsage(prompt_tokens=12000000, completion_tokens=6000000),
                 status=TelemetryStatus.SUCCESS,
                 latency_ms=245.0,
-                attributes={"customer_id": "cust-enterprise-2"},
+                attributes={"customer_id": "cust-enterprise-2", "request_count": 920000},
             ),
-            # Worker pipeline telemetry
+            # Cost Intelligence & Ledger Ingestion (780,000 requests -> ~$1.86/kReq)
+            TelemetryEvent(
+                organization_id=self.organization_id,
+                product_feature_id=feat_cost_intel,
+                event_type=TelemetryEventType.API_REQUEST,
+                provider="gcp",
+                status=TelemetryStatus.SUCCESS,
+                latency_ms=52.0,
+                attributes={"customer_id": "cust-enterprise-1", "request_count": 780000},
+            ),
+            # Anomaly Detector telemetry (640,000 evaluations -> ~$4.61/kReq)
             TelemetryEvent(
                 organization_id=self.organization_id,
                 product_feature_id=feat_detector,
                 event_type=TelemetryEventType.BACKGROUND_JOB,
+                provider="aws",
                 status=TelemetryStatus.SUCCESS,
                 latency_ms=115.0,
+                attributes={"request_count": 640000},
+            ),
+            # Infrastructure Optimizer telemetry (295,000 requests -> ~$2.53/kReq)
+            TelemetryEvent(
+                organization_id=self.organization_id,
+                product_feature_id=feat_optimizer,
+                event_type=TelemetryEventType.API_REQUEST,
+                provider="azure",
+                status=TelemetryStatus.SUCCESS,
+                latency_ms=84.0,
+                attributes={"request_count": 295000},
             ),
         ]
 

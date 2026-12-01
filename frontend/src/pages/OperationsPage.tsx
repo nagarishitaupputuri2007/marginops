@@ -191,11 +191,12 @@ export const OperationsPage: React.FC = () => {
               NoSQL Telemetry Annotations (MongoDB CRUD)
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Attach operational notes to cloud telemetry streams (`telemetry_annotations` collection).
+              Attach operational notes to cloud telemetry streams (
+              <code className="font-mono text-zinc-300">telemetry_annotations</code> collection).
             </p>
           </div>
 
-          <form onSubmit={handleCreateAnnotation} className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <form onSubmit={handleCreateAnnotation} className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
             <select
               value={serviceName}
               onChange={(e) => setServiceName(e.target.value)}
@@ -222,14 +223,14 @@ export const OperationsPage: React.FC = () => {
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Add engineering note (min 3 chars)..."
-              className="px-3 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none"
+              placeholder="Add engineering note..."
+              className="md:col-span-2 px-3 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
             />
 
             <button
               type="submit"
               disabled={createAnnotationMutation.isPending || note.trim().length < 3}
-              className="px-3 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              className="px-3 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" /> Add Note
             </button>

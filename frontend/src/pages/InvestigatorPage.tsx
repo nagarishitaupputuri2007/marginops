@@ -269,6 +269,10 @@ export const InvestigatorPage: React.FC = () => {
                       <span className="text-xs font-medium text-zinc-200 line-clamp-2">
                         {inv.anomaly_title}
                       </span>
+                      <div className="text-[10px] font-mono text-zinc-400 mt-1">
+                        {inv.evidence[0]?.observed_date || inv.started_at.slice(0, 10)} •{' '}
+                        {inv.evidence[0]?.citation_ref?.split(':')[1] || inv.anomaly_type}
+                      </div>
                     </div>
 
                     <div className="text-[10px] font-mono text-zinc-400 flex items-center justify-between pt-1 border-t border-zinc-800/80">
@@ -381,9 +385,15 @@ export const InvestigatorPage: React.FC = () => {
                         <span>{ev.source_system}</span>
                         <span className="text-zinc-300 font-medium">{ev.evidence_type}</span>
                       </div>
-                      <div className="text-zinc-300">
-                        {ev.metric_name}:{' '}
-                        <span className="text-zinc-100 font-semibold">{String(ev.metric_value)}</span>
+                      <div className="text-zinc-300 break-words">
+                        <span className="text-zinc-400">{ev.metric_name}: </span>
+                        <span className="text-zinc-100 font-semibold">
+                          {typeof ev.metric_value === 'object' && ev.metric_value !== null
+                            ? Object.entries(ev.metric_value)
+                                .map(([k, v]) => `${k}: ${typeof v === 'number' ? v.toLocaleString() : String(v)}`)
+                                .join(' • ')
+                            : String(ev.metric_value)}
+                        </span>
                       </div>
                       <div className="text-[10px] text-zinc-400 truncate" title={ev.citation_ref}>
                         Ref: {ev.citation_ref}

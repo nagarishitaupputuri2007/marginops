@@ -324,27 +324,49 @@ export const CostExplorerPage: React.FC = () => {
               </span>
             </div>
           </div>
-          <div className="h-24 flex items-end gap-1.5 pt-3 overflow-x-auto">
-            {explorer.daily_time_series.slice(-40).map((pt) => {
-              const maxDaily = 120;
-              const heightPercent = Math.min(100, Math.max(8, (Math.max(0, pt.total) / maxDaily) * 100));
-              return (
-                <div
-                  key={pt.date}
-                  className="flex-1 h-full flex flex-col justify-end items-center group relative cursor-pointer min-w-[14px]"
-                >
-                  <div
-                    className="w-full bg-zinc-600 rounded-t group-hover:bg-zinc-400 transition"
-                    style={{ height: `${heightPercent}%` }}
-                  />
-                  {/* Tooltip */}
-                  <div className="hidden group-hover:block absolute bottom-full mb-2 bg-zinc-900 border border-zinc-700 px-2.5 py-1 rounded shadow-lg text-[10px] text-zinc-100 whitespace-nowrap z-20">
-                    <div className="font-medium text-zinc-300">{pt.date}</div>
-                    <div className="text-zinc-100 font-mono font-medium">${pt.total.toFixed(2)}</div>
-                  </div>
-                </div>
+          <div className="h-28 flex items-end gap-1.5 pt-4 overflow-x-auto">
+            {(() => {
+              const recentSeries = explorer.daily_time_series.slice(-40);
+              const maxDaily = Math.max(
+                ...recentSeries.map((d) => Math.max(0, d.AWS + d.GCP + d.Azure, d.total)),
+                1
               );
-            })}
+              return recentSeries.map((pt) => {
+                const awsH = Math.max(0, (Math.max(0, pt.AWS) / maxDaily) * 100);
+                const gcpH = Math.max(0, (Math.max(0, pt.GCP) / maxDaily) * 100);
+                const azH = Math.max(0, (Math.max(0, pt.Azure) / maxDaily) * 100);
+                const totalH = Math.max(4, Math.min(100, awsH + gcpH + azH));
+                return (
+                  <div
+                    key={pt.date}
+                    className="flex-1 h-full flex flex-col justify-end items-center group relative cursor-pointer min-w-[14px]"
+                  >
+                    <div
+                      className="w-full flex flex-col justify-end rounded-t overflow-hidden transition-opacity group-hover:opacity-90"
+                      style={{ height: `${totalH}%` }}
+                    >
+                      {azH > 0 && (
+                        <div className="w-full bg-indigo-500/80" style={{ height: `${(azH / totalH) * 100}%` }} />
+                      )}
+                      {gcpH > 0 && (
+                        <div className="w-full bg-blue-500/80" style={{ height: `${(gcpH / totalH) * 100}%` }} />
+                      )}
+                      {awsH > 0 && (
+                        <div className="w-full bg-amber-500/80" style={{ height: `${(awsH / totalH) * 100}%` }} />
+                      )}
+                    </div>
+                    {/* Tooltip */}
+                    <div className="hidden group-hover:block absolute bottom-full mb-2 bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 rounded shadow-lg text-[10px] text-zinc-100 whitespace-nowrap z-20 font-mono">
+                      <div className="font-semibold text-zinc-300">{pt.date}</div>
+                      <div className="text-zinc-100">Total: ${pt.total.toFixed(2)}</div>
+                      <div className="text-zinc-400">
+                        AWS ${pt.AWS.toFixed(0)} • GCP ${pt.GCP.toFixed(0)} • AZ ${pt.Azure.toFixed(0)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
