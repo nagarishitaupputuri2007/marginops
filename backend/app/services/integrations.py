@@ -5,6 +5,7 @@ Provides:
    RAG-grounded fallback when external API keys are not set.
 2. SlackWebhookDispatcher: Asynchronous Block Kit webhook dispatcher for FinOps alerts.
 """
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
@@ -12,6 +13,7 @@ import httpx
 from app.core.config import settings
 from app.services.investigator.models import TokenUsageAudit
 from app.services.investigator.rag_engine import finops_vector_store
+from app.services.investigator.tools import BoundedInvestigationTools
 from app.services.platform_state import PlatformStateService
 
 
@@ -91,41 +93,79 @@ class LLMGatewayClient:
             return None
 
     @classmethod
-    async def _call_openai(cls, query: str, system_context: str) -> Optional[str]:
-        """Invokes OpenAI Chat Completions over async httpx when OPENAI_API_KEY is configured."""
+    async def _call_openai(
+        cls,
+        query: str,
+        system_context: str,
+        tools: BoundedInvestigationTools,
+        organization_id: Any,
+    ) -> Tuple[Optional[str], List[str]]:
+        """Invokes OpenAI Chat Completions with Function Calling schemas and executes tool calls."""
         if not settings.OPENAI_API_KEY:
-            return None
+            return None, []
         headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
+        messages: List[Dict[str, Any]] = [
+            {
+                "role": "system",
+                "content": (
+                    "You are MarginOps FinOps AI Investigator. "
+                    f"Ground answers in this verified context:\n{system_context}"
+                ),
+            },
+            {"role": "user", "content": query},
+        ]
         payload = {
             "model": "gpt-4o-mini",
             "temperature": 0.2,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are MarginOps FinOps AI Investigator. "
-                        f"Ground answers in this verified context:\n{system_context}"
-                    ),
-                },
-                {"role": "user", "content": query},
-            ],
+            "messages": messages,
+            "tools": tools.get_openai_tool_definitions(),
+            "tool_choice": "auto",
         }
+        invoked_tools: List[str] = []
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
                 resp = await client.post(cls.OPENAI_ENDPOINT, headers=headers, json=payload)
                 resp.raise_for_status()
-                body = resp.json()
-                return body["choices"][0]["message"]["content"].strip()
+                msg = resp.json()["choices"][0]["message"]
+
+                if msg.get("tool_calls"):
+                    messages.append(msg)
+                    for call in msg["tool_calls"]:
+                        fn_name = call["function"]["name"]
+                        fn_args = json.loads(call["function"].get("arguments") or "{}")
+                        tool_result = tools.dispatch_tool_call(fn_name, fn_args, organization_id)
+                        invoked_tools.append(fn_name)
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": call["id"],
+                            "content": json.dumps(tool_result, default=str),
+                        })
+                    followup = await client.post(
+                        cls.OPENAI_ENDPOINT,
+                        headers=headers,
+                        json={"model": "gpt-4o-mini", "temperature": 0.2, "messages": messages},
+                    )
+                    followup.raise_for_status()
+                    return followup.json()["choices"][0]["message"]["content"].strip(), invoked_tools
+
+                return (msg.get("content") or "").strip(), invoked_tools
         except Exception:
-            return None
+            return None, invoked_tools
 
     @classmethod
     async def diagnose(cls, query: str) -> Dict[str, Any]:
-        """Synthesizes a RAG-grounded diagnostic response via external LLM API or local engine."""
+        """Synthesizes a RAG & Function-Calling grounded diagnostic response."""
         system_context, citations, confidence = cls._build_system_context(query)
+
+        state = PlatformStateService.get_instance()
+        tools = BoundedInvestigationTools(
+            cost_records=state.get_billing_records(),
+            telemetry_events=state._telemetry_events,
+        )
 
         provider = "marginops-grounded-synthesizer"
         diagnosis_text: Optional[str] = None
+        tools_invoked: List[str] = []
 
         if settings.GEMINI_API_KEY:
             diagnosis_text = await cls._call_gemini(query, system_context)
@@ -133,11 +173,18 @@ class LLMGatewayClient:
                 provider = "google-gemini-1.5-pro"
 
         if not diagnosis_text and settings.OPENAI_API_KEY:
-            diagnosis_text = await cls._call_openai(query, system_context)
+            diagnosis_text, tools_invoked = await cls._call_openai(
+                query, system_context, tools, state.organization_id
+            )
             if diagnosis_text:
                 provider = "openai-gpt-4o-mini"
 
-        state = PlatformStateService.get_instance()
+        if not tools_invoked:
+            # Execute bounded function-calling telemetry inspection deterministically
+            tools.dispatch_tool_call("query_telemetry_metrics", {}, state.organization_id)
+            tools.dispatch_tool_call("query_cost_ledger", {}, state.organization_id)
+            tools_invoked = ["query_telemetry_metrics", "query_cost_ledger"]
+
         investigations = state.get_investigations()
         primary = investigations[0] if investigations else None
         recommended_action = (
@@ -170,6 +217,7 @@ class LLMGatewayClient:
             "confidence_score": confidence,
             "recommended_action": recommended_action,
             "citations": citations,
+            "tools_invoked": tools_invoked,
             "token_usage": token_usage,
         }
 

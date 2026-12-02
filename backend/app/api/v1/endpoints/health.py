@@ -54,3 +54,17 @@ async def get_health() -> HealthResponse:
         timestamp=datetime.now(timezone.utc),
         dependencies=dependencies,
     )
+
+
+@router.get("/health/config", tags=["Health"])
+async def get_masked_runtime_config():
+    """Returns non-sensitive runtime configuration & secret-management flags (never raw secrets)."""
+    return {
+        "environment": settings.ENVIRONMENT,
+        "debug": settings.DEBUG,
+        "jwt_secret_configured": bool(settings.SECRET_KEY),
+        "gemini_api_configured": bool(settings.GEMINI_API_KEY),
+        "openai_api_configured": bool(settings.OPENAI_API_KEY),
+        "slack_webhook_configured": bool(settings.SLACK_WEBHOOK_URL),
+        "stripe_webhook_configured": bool(settings.STRIPE_WEBHOOK_SECRET),
+    }

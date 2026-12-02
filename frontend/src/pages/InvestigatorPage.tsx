@@ -35,6 +35,7 @@ export const InvestigatorPage: React.FC = () => {
   const [copilotStreamText, setCopilotStreamText] = useState<string>('');
   const [copilotPhase, setCopilotPhase] = useState<string>('');
   const [copilotCitations, setCopilotCitations] = useState<RAGCitation[]>([]);
+  const [copilotTools, setCopilotTools] = useState<string[]>([]);
   const [copilotAudit, setCopilotAudit] = useState<TokenUsageAudit | null>(null);
   const [copilotError, setCopilotError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
@@ -110,12 +111,14 @@ export const InvestigatorPage: React.FC = () => {
     setCopilotError(null);
     setCopilotStreamText('');
     setCopilotCitations([]);
+    setCopilotTools([]);
     setCopilotAudit(null);
     setCopilotPhase('Initializing RAG & Telemetry Stream...');
 
     try {
       await streamCopilotQuery(copilotQuery.trim(), {
         onPhase: (msg) => setCopilotPhase(msg),
+        onTools: (tools) => setCopilotTools(tools),
         onCitations: (cites) => setCopilotCitations(cites),
         onToken: (tok) => setCopilotStreamText((prev) => prev + tok),
         onAudit: (audit) => {
@@ -210,8 +213,16 @@ export const InvestigatorPage: React.FC = () => {
             {copilotStreamText && (
               <p className="text-zinc-200 leading-relaxed">{copilotStreamText}</p>
             )}
-            {copilotCitations.length > 0 && (
+            {(copilotCitations.length > 0 || copilotTools.length > 0) && (
               <div className="pt-2 border-t border-zinc-800 flex flex-wrap gap-2">
+                {copilotTools.map((toolName) => (
+                  <span
+                    key={toolName}
+                    className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 font-mono text-[10px] text-emerald-300"
+                  >
+                    tool: {toolName}()
+                  </span>
+                ))}
                 {copilotCitations.map((cite) => (
                   <span
                     key={cite.chunk_id}

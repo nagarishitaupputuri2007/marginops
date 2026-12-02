@@ -14,6 +14,7 @@ from app.services.investigator import (
 )
 from app.services.investigator.models import TokenUsageAudit, detect_prompt_injection
 from app.services.investigator.rag_engine import finops_vector_store
+from app.services.investigator.tools import BoundedInvestigationTools
 from app.services.platform_state import PlatformStateService
 
 router = APIRouter(prefix="/investigations", tags=["AI Investigator & Governance"])
@@ -49,6 +50,7 @@ class CopilotStructuredResponse(BaseModel):
     confidence_score: float
     recommended_action: str
     citations: List[dict] = Field(default_factory=list)
+    tools_invoked: List[str] = Field(default_factory=list)
     token_usage: TokenUsageAudit
 
 
@@ -141,7 +143,7 @@ async def dismiss_investigation(
 async def query_copilot_structured(req: CopilotChatRequest) -> CopilotStructuredResponse:
     """Natural Language FinOps Copilot query returning validated Structured Outputs.
     
-    Includes prompt injection defense, RAG grounding, external LLM dispatch, and token telemetry.
+    Includes prompt injection defense, RAG grounding, function calling, and token telemetry.
     """
     _assert_safe_prompt(req.query)
     result = await LLMGatewayClient.diagnose(req.query)
@@ -152,22 +154,32 @@ async def query_copilot_structured(req: CopilotChatRequest) -> CopilotStructured
         confidence_score=result["confidence_score"],
         recommended_action=result["recommended_action"],
         citations=result["citations"],
+        tools_invoked=result.get("tools_invoked", []),
         token_usage=result["token_usage"],
     )
+
+
+@router.get("/tools/schemas")
+async def list_function_calling_schemas():
+    """Exposes OpenAI/Gemini compatible JSON schemas for allowlisted investigator tool use."""
+    return {"tools": BoundedInvestigationTools.get_openai_tool_definitions()}
 
 
 @router.post("/chat/stream")
 async def stream_copilot_investigation(req: CopilotChatRequest):
     """Server-Sent Events (SSE) streaming endpoint delivering real-time diagnostic tokens.
     
-    Provides incremental streaming tokens, RAG citations, and final token telemetry payload.
+    Provides incremental streaming tokens, RAG citations, tool-call trace, and final token telemetry.
     """
     _assert_safe_prompt(req.query)
     diagnosis_result = await LLMGatewayClient.diagnose(req.query)
 
     async def sse_event_stream() -> AsyncGenerator[str, None]:
-        yield f"data: {json.dumps({'phase': 'inspect', 'message': 'Gathering cross-cloud telemetry & RAG standards...'})}\n\n"
+        yield f"data: {json.dumps({'phase': 'inspect', 'message': 'Executing bounded tools & RAG retrieval...'})}\n\n"
         await asyncio.sleep(0.01)
+
+        if diagnosis_result.get("tools_invoked"):
+            yield f"data: {json.dumps({'phase': 'tools', 'tools_invoked': diagnosis_result['tools_invoked']})}\n\n"
 
         if diagnosis_result["citations"]:
             yield f"data: {json.dumps({'phase': 'citations', 'citations': diagnosis_result['citations']})}\n\n"

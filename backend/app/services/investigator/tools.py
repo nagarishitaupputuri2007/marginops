@@ -183,3 +183,81 @@ class BoundedInvestigationTools:
         monthly_current = current_daily_spend * Decimal("30.0")
         savings = (monthly_current * (reduction_percentage / Decimal("100.00"))).quantize(Decimal("0.01"))
         return max(Decimal("0.00"), savings)
+
+    @staticmethod
+    def get_openai_tool_definitions() -> List[Dict[str, Any]]:
+        """Returns OpenAI/Gemini compatible JSON Schema function-calling tool definitions."""
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": "query_cost_ledger",
+                    "description": "Queries verified historical daily cloud billing records from the tenant financial ledger.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "service_id": {"type": "string", "description": "Cloud service identifier e.g. AmazonEC2, AmazonBedrock"},
+                            "resource_id": {"type": "string", "description": "Optional specific ARN or resource identifier"},
+                        },
+                        "required": [],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "query_telemetry_metrics",
+                    "description": "Queries aggregated token volume, request counts, and latencies from operational telemetry.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "model_name": {"type": "string", "description": "Optional AI model filter e.g. claude-3-5-sonnet"},
+                        },
+                        "required": [],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "inspect_resource_metadata",
+                    "description": "Inspects cloud provider, workload assignment, and tags for a specific resource ID.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "resource_id": {"type": "string", "description": "Target cloud resource ID"},
+                        },
+                        "required": ["resource_id"],
+                    },
+                },
+            },
+        ]
+
+    def dispatch_tool_call(
+        self,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        organization_id: uuid.UUID,
+    ) -> Dict[str, Any]:
+        """Executes an allowlisted LLM function-calling invocation within tenant isolation."""
+        handlers = {
+            "query_cost_ledger": lambda args: {
+                "records": self.query_cost_ledger(
+                    organization_id=organization_id,
+                    service_id=args.get("service_id"),
+                    resource_id=args.get("resource_id"),
+                )[:10]
+            },
+            "query_telemetry_metrics": lambda args: self.query_telemetry_metrics(
+                organization_id=organization_id,
+                model_name=args.get("model_name"),
+            ),
+            "inspect_resource_metadata": lambda args: self.inspect_resource_metadata(
+                organization_id=organization_id,
+                resource_id=str(args.get("resource_id", "")),
+            ),
+        }
+        handler = handlers.get(tool_name)
+        if not handler:
+            raise ValueError(f"Tool '{tool_name}' is not in the bounded allowlist.")
+        return handler(arguments or {})

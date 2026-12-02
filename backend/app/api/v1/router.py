@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     health,
     investigations,
     scheduler,
+    ssr,
     telemetry,
     telemetry_ws,
     unit_economics,
@@ -26,5 +27,6 @@ api_router.include_router(anomalies.router)
 api_router.include_router(forecasting.router)
 api_router.include_router(investigations.router)
 api_router.include_router(scheduler.router)
+api_router.include_router(ssr.router)
 api_router.include_router(telemetry.router)
 api_router.include_router(telemetry_ws.router)

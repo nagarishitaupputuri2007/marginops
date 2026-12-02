@@ -400,7 +400,27 @@
 > 1. * **LLM API Gateway (`LLMGatewayClient`)**: Dispatches async `httpx` requests to Google Gemini (`generativelanguage.googleapis.com`) or OpenAI (`api.openai.com`) when `GEMINI_API_KEY` or `OPENAI_API_KEY` is configured, grounding every prompt with Top-K RAG chunks (`finops_vector_store.retrieve`). If unconfigured, it falls back deterministically to evidence synthesis.*
 > 2. * **3rd-Party Slack Alert Dispatcher (`SlackWebhookDispatcher`)**: Formats structured Block Kit payloads and sends them over `httpx` when `SLACK_WEBHOOK_URL` is present, or returns a verified `dry_run` preview.*
 > 3. * **Payment Gateway & Webhook Verification (`billing.py`)**: Exposes `/api/v1/billing/plans`, `/checkout`, and `/webhook`. Inbound `checkout.session.completed` webhooks verify `X-MarginOps-Signature` using constant-time `hmac.compare_digest` over HMAC-SHA256 digests (`compute_webhook_signature`) to prevent spoofing and replay tampering.*
-> 4. * **Deployment & CI/CD**: Verified across 177 automated backend tests in GitHub Actions (`.github/workflows/ci.yml`), plus turnkey Docker Compose (`docker-compose.yml`), Render (`render.yaml`), and Vercel (`frontend/vercel.json`) manifests.*"
+> 4. * **Deployment & CI/CD**: Verified across 182 automated backend tests in GitHub Actions (`.github/workflows/ci.yml`), plus turnkey Docker Compose (`docker-compose.yml`), Render (`render.yaml`), and Vercel (`frontend/vercel.json`) manifests.*"
+
+---
+
+## Question 17: LLM Function Calling, SSR Reports, NoSQL Embedding vs Referencing & JS Event Loop
+
+### The Examiner's Question
+> *"How does the AI Copilot invoke backend tools via Function Calling, how do you generate Server-Side Rendered (SSR) reports, how are MongoDB embedding vs referencing decisions made, and how does the React client coordinate the JavaScript event loop during streaming?"*
+
+### The Senior Engineer Answer (What to Say)
+> *"1. **LLM Function Calling / Tool Use (`backend/app/services/investigator/tools.py`, `integrations.py`)**:*
+>    *`BoundedInvestigationTools.get_openai_tool_definitions()` exposes strict JSON schemas (`query_cost_ledger`, `query_telemetry_metrics`, `inspect_resource_metadata`) to OpenAI/Gemini tool calls and routes invocations through `dispatch_tool_call()` inside strict tenant isolation (`organization_id`), exposed via `GET /api/v1/investigations/tools/schemas`.*
+>
+> *2. **Server-Side Rendering (`backend/app/api/v1/endpoints/ssr.py`)**:*
+>    *`GET /report` (and `/api/v1/report`) renders a complete HTML5 Executive FinOps Reconciliation Report directly on the server via FastAPI `HTMLResponse` with escaped HTML tables—requiring zero client-side JavaScript hydration.*
+>
+> *3. **MongoDB Embedding vs Referencing (`backend/app/models/telemetry_document.py`)**:*
+>    *We embed `TokenUsageEmbedded` inside `TelemetryEventDocument` for atomic 1:1 single-read locality without joins, while referencing `organization_id` and `product_feature_id` UUIDs back to PostgreSQL relational tables (`organizations`, `product_features`).*
+>
+> *4. **JavaScript Event Loop, Promises vs Callbacks & Hoisting (`frontend/src/utils/asyncRuntime.ts`)**:*
+>    *`streamCopilotQuery` yields between SSE token chunks via `yieldToEventLoop()` (`setTimeout` macrotask) alongside `scheduleMicrotask()` (`Promise.resolve().then(...)`) so the browser paints tokens smoothly without blocking main-thread UI frames, while `promisifyCallback()` adapts error-first callbacks to `Promise<T>` and `retryWithBackoff()` enforces `const`/`let` block scoping safely inside the TDZ."*
 
 
 

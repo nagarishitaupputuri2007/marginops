@@ -65,6 +65,14 @@ export const DashboardPage: React.FC = () => {
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
             <span>Audit Δ: $0.0000</span>
           </div>
+          <a
+            href="/api/v1/report"
+            target="_blank"
+            rel="noreferrer"
+            className="bg-[#12141e] hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition"
+          >
+            SSR Report ↗
+          </a>
         </div>
       </div>
 

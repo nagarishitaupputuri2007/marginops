@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.mongo import close_mongo_client
 from app.core.redis import close_redis_client
 from app.core.rate_limiter import RateLimitMiddleware
+from app.api.v1.endpoints import ssr
 from app.api.v1.router import api_router
 
 
@@ -44,8 +45,9 @@ app.add_middleware(
     window_seconds=60,
 )
 
-# Mount API Routers
+# Mount API Routers and SSR Executive Report
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+app.include_router(ssr.router)
 
 
 @app.get("/", tags=["Root"])

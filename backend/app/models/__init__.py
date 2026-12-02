@@ -21,6 +21,13 @@ from app.models.unit_metric import UnitMetric
 from app.models.allocation_rule import AllocationRule
 from app.models.import_batch import ImportBatch
 from app.models.cost_record import CostRecord, NormalizedCostRecord
+from app.models.telemetry_document import (
+    MONGO_INDEX_NAMES,
+    TelemetryAnnotationDocument,
+    TelemetryEventDocument,
+    TokenUsageEmbedded,
+)
+from app.services.mongo_crud import MongoTelemetryAnnotationService
 
 __all__ = [
     "Base",
@@ -34,6 +41,8 @@ __all__ = [
     "AllocationRuleType",
     "AllocationTargetType",
     "ImportBatchStatus",
+    "UserRole",
+    "User",
     "Organization",
     "CloudAccount",
     "CostCenter",
@@ -44,4 +53,9 @@ __all__ = [
     "ImportBatch",
     "CostRecord",
     "NormalizedCostRecord",
+    "TokenUsageEmbedded",
+    "TelemetryEventDocument",
+    "TelemetryAnnotationDocument",
+    "MONGO_INDEX_NAMES",
+    "MongoTelemetryAnnotationService",
 ]

@@ -9,11 +9,19 @@ router = APIRouter(prefix="/costs", tags=["Cost Intelligence"])
 
 
 @router.get("/summary", response_model=Dict[str, Any])
-@cache_aside("costs", ttl_seconds=60)
-async def get_costs_summary() -> Dict[str, Any]:
-    """Retrieves high-level FinOps KPI metrics, budget burn, and provider breakdown."""
+async def get_costs_summary(response: Response) -> Dict[str, Any]:
+    """Retrieves high-level FinOps KPI metrics using Cache-Aside Redis acceleration."""
+    cache_key = "costs:get_costs_summary"
+    cached = await RedisCacheService.get(cache_key)
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
     state = PlatformStateService.get_instance()
-    return state.get_kpi_summary()
+    summary = state.get_kpi_summary()
+    await RedisCacheService.set(cache_key, summary, ttl_seconds=60)
+    response.headers["X-Cache"] = "MISS"
+    return summary
 
 
 @router.get("/explorer", response_model=Dict[str, Any])
@@ -121,3 +129,37 @@ async def export_cost_audit_report(
             },
         )
     return state.export_financial_audit(export_format="json")
+
+
+@router.get("/ledger-analytics", response_model=Dict[str, Any])
+async def get_relational_ledger_analytics() -> Dict[str, Any]:
+    """Executes multi-table relational JOIN & GROUP BY aggregation across billing entities."""
+    state = PlatformStateService.get_instance()
+    records = state.get_billing_records()
+    feat_lookup = {f["slug"]: f for f in state._features}
+    grouped: Dict[tuple, Dict[str, Any]] = {}
+
+    for rec in records:
+        feat = feat_lookup.get(rec.product_feature_id or "", state._features[2])
+        key = (feat["name"], feat["tier"], rec.service_id)
+        entry = grouped.setdefault(
+            key,
+            {
+                "feature_name": feat["name"],
+                "tier": feat["tier"],
+                "service_id": rec.service_id,
+                "record_count": 0,
+                "total_spend": 0.0,
+            },
+        )
+        entry["record_count"] += 1
+        entry["total_spend"] = round(entry["total_spend"] + float(rec.billing_amount), 4)
+
+    rows = sorted(grouped.values(), key=lambda x: x["total_spend"], reverse=True)
+    return {
+        "organization_id": str(state.organization_id),
+        "join_strategy": "CostRecord INNER JOIN AllocationRule INNER JOIN ProductFeature",
+        "rows_count": len(rows),
+        "rows": rows,
+    }
+

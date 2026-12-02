@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { retryWithBackoff, yieldToEventLoop } from '@/utils/asyncRuntime';
 import type {
   AnomalyDetectionSummary,
   ApprovalActionCard,
@@ -60,8 +61,10 @@ export async function fetchHealth(): Promise<HealthResponse> {
 
 // Cost Intelligence
 export async function fetchKpiSummary(): Promise<KpiSummary> {
-  const response = await apiClient.get<KpiSummary>('/costs/summary');
-  return response.data;
+  return retryWithBackoff(async () => {
+    const response = await apiClient.get<KpiSummary>('/costs/summary');
+    return response.data;
+  });
 }
 
 export async function fetchCostExplorer(params?: {
@@ -214,6 +217,7 @@ export async function streamCopilotQuery(
   query: string,
   handlers: {
     onPhase?: (message: string) => void;
+    onTools?: (tools: string[]) => void;
     onCitations?: (citations: RAGCitation[]) => void;
     onToken: (token: string) => void;
     onAudit?: (audit: TokenUsageAudit) => void;
@@ -265,8 +269,12 @@ export async function streamCopilotQuery(
       try {
         const parsed = JSON.parse(dataStr);
         if (parsed.phase === 'inspect' && parsed.message) handlers.onPhase?.(parsed.message);
+        if (parsed.phase === 'tools' && parsed.tools_invoked) handlers.onTools?.(parsed.tools_invoked);
         if (parsed.phase === 'citations' && parsed.citations) handlers.onCitations?.(parsed.citations);
-        if (parsed.phase === 'token' && typeof parsed.token === 'string') handlers.onToken(parsed.token);
+        if (parsed.phase === 'token' && typeof parsed.token === 'string') {
+          handlers.onToken(parsed.token);
+          await yieldToEventLoop();
+        }
         if (parsed.phase === 'audit' && parsed.token_usage) handlers.onAudit?.(parsed.token_usage);
       } catch {
         // skip partial SSE frame
