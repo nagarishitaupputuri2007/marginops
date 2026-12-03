@@ -11,3 +11,6 @@ celery==5.4.0
 pytest==8.3.4
 pytest-asyncio==0.25.3
 httpx==0.28.1
+python-multipart>=0.0.18
+pyjwt>=2.9.0
+bcrypt>=4.0.0
