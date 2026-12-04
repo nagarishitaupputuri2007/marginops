@@ -223,13 +223,15 @@ MarginOps maintains a strict zero-regression quality standard. All financial alg
 
 ---
 
-## Specification Documents & Viva Resources
+## Specification Documents, Live Deployment & Concept Map
 
-* **[Product Requirements Document (PRD)](file:///c:/Users/urish/OneDrive/Desktop/MarginOps/marginops/PRD.md)**: Product goals, functional requirements, non-functional constraints, and user journeys.
-* **[High-Level Design (HLD)](file:///c:/Users/urish/OneDrive/Desktop/MarginOps/marginops/HLD.md)**: System architecture, component diagrams, polyglot data layer, and failure domains.
-* **[Low-Level Design (LLD)](file:///c:/Users/urish/OneDrive/Desktop/MarginOps/marginops/LLD.md)**: Data schemas, algorithmic proofs, state machines, and mathematical equations.
-* **[Viva & Demo Runbook Guide](file:///c:/Users/urish/OneDrive/Desktop/MarginOps/marginops/docs/VIVA_AND_DEMO_SCRIPT.md)**: 5-minute presentation script with click paths, exact numbers, and examiner FAQ defense.
+* **Live Application (Vercel)**: https://marginops-six.vercel.app
+* **Backend REST API (Render)**: https://marginops-api.onrender.com (Interactive OpenAPI Docs: https://marginops-api.onrender.com/docs)
 * **Concept map**: https://docs.google.com/spreadsheets/d/1jYH6p63yb_jnE16ushcTpBd-UNdYVKJORShPOH1RjZU/edit?gid=1#gid=1
+* **[Product Requirements Document (PRD)](PRD.md)**: Product goals, functional requirements, non-functional constraints, and user journeys.
+* **[High-Level Design (HLD)](HLD.md)**: System architecture, component diagrams, polyglot data layer, and failure domains.
+* **[Low-Level Design (LLD)](LLD.md)**: Data schemas, algorithmic proofs, state machines, and mathematical equations.
+* **[Viva & Demo Runbook Guide](docs/VIVA_AND_DEMO_SCRIPT.md)**: 5-minute presentation script with click paths, exact numbers, and examiner FAQ defense.
 
 ---
 
