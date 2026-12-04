@@ -3,20 +3,31 @@
 Enables seamless real-world operation both in live database mode and in self-contained
 production demo mode using the 120-day multi-cloud synthetic benchmark.
 """
+import asyncio
 import csv
 import hashlib
 import io
+import logging
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.core.config import resolve_data_dir
+from app.core.database import AsyncSessionLocal
+from app.models.cost_record import CostRecord
 from app.models.enums import UnitMetricType, UserRole
+from app.models.organization import Organization
+from app.models.product_feature import ProductFeature
 from app.core.security import hash_password
 from app.schemas.auth import UserProfileResponse
 from app.schemas.telemetry import TelemetryEvent, TelemetryEventType, TelemetryStatus, TokenUsage
+from app.services.cost_persistence import CostPersistenceService, DuplicateImportError
 from app.services.anomaly_detection import (
     AnomalyBenchmarkEvaluator,
     AnomalyDetectionEngine,
@@ -24,7 +35,13 @@ from app.services.anomaly_detection import (
     AnomalyEvaluationReport,
     DetectedAnomaly,
 )
-from app.services.billing_ingestion import BillingIngestionService, IngestionReport
+from app.services.billing_ingestion import (
+    BillingIngestionService,
+    IngestionReport,
+    ParsedBillingRecord,
+)
+
+logger = logging.getLogger(__name__)
 from app.services.cost_attribution import CostAttributionEngine
 from app.services.forecasting import SpendForecastReport, SpendForecastingEngine
 from app.services.investigator import (
@@ -45,8 +62,8 @@ class PlatformStateService:
 
     _instance: Optional["PlatformStateService"] = None
 
-    def __init__(self):
-        self.organization_id = uuid.UUID("11111111-2222-3333-4444-555555555555")
+    def __init__(self, organization_id: Optional[uuid.UUID] = None):
+        self.organization_id = organization_id or uuid.UUID("11111111-2222-3333-4444-555555555555")
         self.organization_name = "Acme Cloud AI Inc."
 
         data_dir = resolve_data_dir()
@@ -68,6 +85,7 @@ class PlatformStateService:
         self._features: List[Dict[str, Any]] = []
         self._users: Dict[str, Dict[str, Any]] = {}
         self._users_by_id: Dict[str, Dict[str, Any]] = {}
+        self._persisted_to_db: bool = False
 
         self._initialize_state()
 
@@ -367,6 +385,7 @@ class PlatformStateService:
             "providers_breakdown": providers_breakdown,
             "reconciliation_delta": "0.0000",
             "is_reconciled": True,
+            "persisted_to_db": self._persisted_to_db,
         }
 
     def get_attribution_summary(self) -> Dict[str, Any]:
@@ -469,27 +488,254 @@ class PlatformStateService:
         investigator = EvidenceLedInvestigator()
         return investigator.dismiss_action(report, reviewer_email, notes)
 
-    def ingest_custom_billing_file(self, content: str, filename: str) -> Dict[str, Any]:
-        """Ingests and reconciles uploaded billing CSV data in real-time."""
-        checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
-        report = self.ingestion_service.ingest_string(content)
+    def _feature_id_by_slug(self) -> Dict[str, uuid.UUID]:
+        mapping = {f["slug"]: f["id"] for f in self._features}
+        if len(self._features) > 2:
+            mapping["feat-unit-metrics"] = self._features[2]["id"]
+        return mapping
 
-        if report.valid_rows > 0:
-            if self._ingestion_report is not None:
-                self._ingestion_report.records.extend(report.records)
-                self._ingestion_report.total_rows += report.total_rows
-                self._ingestion_report.valid_rows += report.valid_rows
-                self._ingestion_report.total_positive_charges += report.total_positive_charges
-                self._ingestion_report.total_credits += report.total_credits
-                self._ingestion_report.net_billing_amount += report.net_billing_amount
+    def _feature_slug_by_id(self) -> Dict[uuid.UUID, str]:
+        return {f["id"]: f["slug"] for f in self._features}
+
+    def _build_missing_seed_entities(
+        self,
+        existing_org: Optional[Organization],
+        existing_feature_ids: set[uuid.UUID],
+    ) -> Tuple[Optional[Organization], List[ProductFeature]]:
+        new_org = (
+            None
+            if existing_org is not None
+            else Organization(
+                id=self.organization_id,
+                name=self.organization_name,
+                slug="acme-cloud-ai",
+                currency="USD",
+                is_active=True,
+            )
+        )
+        new_features = [
+            ProductFeature(
+                id=feat["id"],
+                organization_id=self.organization_id,
+                name=feat["name"],
+                slug=feat["slug"],
+                tier=feat["tier"],
+                target_gross_margin_percent=feat["target_gross_margin_percent"],
+                is_active=True,
+            )
+            for feat in self._features
+            if feat["id"] not in existing_feature_ids
+        ]
+        return new_org, new_features
+
+    def _hydrate_from_orm_records(self, db_records: Sequence[CostRecord]) -> None:
+        """Rebuilds in-memory billing state and analytical engines from persisted CostRecord rows."""
+        slug_by_id = self._feature_slug_by_id()
+        parsed_records: List[ParsedBillingRecord] = []
+        total_positive = Decimal("0.0000")
+        total_credits = Decimal("0.0000")
+
+        for idx, rec in enumerate(db_records, start=1):
+            amt = Decimal(str(rec.billing_amount))
+            if amt >= 0:
+                total_positive += amt
             else:
-                self._ingestion_report = report
+                total_credits += amt
 
-            # Re-evaluate anomalies and investigations with updated dataset
-            records = self.get_billing_records()
-            self._anomalies_summary = self.anomaly_engine.detect_anomalies(self.organization_id, records)
-            self._pregenerate_investigations()
+            provider_str = (
+                rec.cloud_provider.value
+                if hasattr(rec.cloud_provider, "value")
+                else str(rec.cloud_provider)
+            )
+            feature_slug = (
+                slug_by_id.get(rec.product_feature_id, str(rec.product_feature_id))
+                if rec.product_feature_id
+                else "unassigned"
+            )
+            parsed_records.append(
+                ParsedBillingRecord(
+                    row_number=idx,
+                    billing_date=rec.billing_date,
+                    cloud_provider=provider_str,
+                    account_id=str(rec.cloud_account_id) if rec.cloud_account_id else "persisted-account",
+                    service_id=rec.service_id,
+                    service_name=rec.service_name,
+                    resource_id=rec.resource_id,
+                    usage_type=rec.usage_type,
+                    usage_quantity=Decimal(str(rec.usage_quantity)),
+                    unit_of_measurement=rec.unit_of_measurement,
+                    currency=rec.currency,
+                    cost=Decimal(str(rec.cost)),
+                    billing_amount=amt,
+                    workload_id=rec.workload_id or "unassigned",
+                    product_feature_id=feature_slug,
+                    resource_tags=rec.resource_tags or {},
+                    is_credit=bool(rec.is_credit),
+                )
+            )
 
+        self._ingestion_report = IngestionReport(
+            total_rows=len(parsed_records),
+            valid_rows=len(parsed_records),
+            invalid_rows=0,
+            total_positive_charges=total_positive,
+            total_credits=total_credits,
+            net_billing_amount=total_positive + total_credits,
+            currency="USD",
+            errors=[],
+            records=parsed_records,
+        )
+        self._anomalies_summary = self.anomaly_engine.detect_anomalies(
+            self.organization_id, parsed_records
+        )
+        self._pregenerate_investigations()
+        self._persisted_to_db = True
+
+    def _apply_ingestion_report(self, report: IngestionReport) -> None:
+        """Merges validated records into active runtime state and refreshes detections."""
+        if report.valid_rows <= 0:
+            return
+        if self._ingestion_report is not None:
+            self._ingestion_report.records.extend(report.records)
+            self._ingestion_report.total_rows += report.total_rows
+            self._ingestion_report.valid_rows += report.valid_rows
+            self._ingestion_report.total_positive_charges += report.total_positive_charges
+            self._ingestion_report.total_credits += report.total_credits
+            self._ingestion_report.net_billing_amount += report.net_billing_amount
+        else:
+            self._ingestion_report = report
+
+        records = self.get_billing_records()
+        self._anomalies_summary = self.anomaly_engine.detect_anomalies(
+            self.organization_id, records
+        )
+        self._pregenerate_investigations()
+
+    async def sync_with_postgres(self, session: AsyncSession) -> bool:
+        """Hydrates state from PostgreSQL, or seeds baseline CSV records if DB is empty."""
+        async def _run() -> bool:
+            org_res = await session.execute(
+                select(Organization).where(Organization.id == self.organization_id)
+            )
+            existing_org = org_res.scalar_one_or_none()
+
+            feat_res = await session.execute(
+                select(ProductFeature.id).where(
+                    ProductFeature.organization_id == self.organization_id
+                )
+            )
+            existing_feature_ids = set(feat_res.scalars().all())
+            new_org, new_features = self._build_missing_seed_entities(
+                existing_org, existing_feature_ids
+            )
+            if new_org is not None:
+                session.add(new_org)
+                await session.flush()
+            if new_features:
+                session.add_all(new_features)
+                await session.flush()
+
+            rec_res = await session.execute(
+                select(CostRecord)
+                .where(CostRecord.organization_id == self.organization_id)
+                .order_by(CostRecord.billing_date.asc(), CostRecord.created_at.asc(), CostRecord.id.asc())
+            )
+            db_records = list(rec_res.scalars().all())
+            if db_records:
+                self._hydrate_from_orm_records(db_records)
+                return True
+
+            if self._ingestion_report and self._ingestion_report.records:
+                persistence = CostPersistenceService()
+                await persistence.persist_ingestion_report(
+                    session=session,
+                    organization_id=self.organization_id,
+                    report=self._ingestion_report,
+                    source_filename="cloud_billing_120d.csv",
+                    allow_duplicate=True,
+                    product_feature_map=self._feature_id_by_slug(),
+                )
+                self._persisted_to_db = True
+                return True
+
+            return False
+
+        if session.in_transaction():
+            return await _run()
+        async with session.begin():
+            return await _run()
+
+    def sync_with_db_sync(self, session: Session) -> bool:
+        """Synchronous counterpart of sync_with_postgres for SQLAlchemy Session harnesses."""
+        def _run() -> bool:
+            existing_org = session.execute(
+                select(Organization).where(Organization.id == self.organization_id)
+            ).scalar_one_or_none()
+            existing_feature_ids = set(
+                session.execute(
+                    select(ProductFeature.id).where(
+                        ProductFeature.organization_id == self.organization_id
+                    )
+                ).scalars().all()
+            )
+            new_org, new_features = self._build_missing_seed_entities(
+                existing_org, existing_feature_ids
+            )
+            if new_org is not None:
+                session.add(new_org)
+                session.flush()
+            if new_features:
+                session.add_all(new_features)
+                session.flush()
+
+            db_records = list(
+                session.execute(
+                    select(CostRecord)
+                    .where(CostRecord.organization_id == self.organization_id)
+                    .order_by(CostRecord.billing_date.asc(), CostRecord.created_at.asc(), CostRecord.id.asc())
+                ).scalars().all()
+            )
+            if db_records:
+                self._hydrate_from_orm_records(db_records)
+                return True
+
+            if self._ingestion_report and self._ingestion_report.records:
+                persistence = CostPersistenceService()
+                persistence.persist_ingestion_report_sync(
+                    session=session,
+                    organization_id=self.organization_id,
+                    report=self._ingestion_report,
+                    source_filename="cloud_billing_120d.csv",
+                    allow_duplicate=True,
+                    product_feature_map=self._feature_id_by_slug(),
+                )
+                self._persisted_to_db = True
+                return True
+
+            return False
+
+        if session.in_transaction():
+            return _run()
+        with session.begin():
+            return _run()
+
+    async def hydrate_from_postgres(self) -> bool:
+        """Attempts startup PostgreSQL sync, falling back cleanly to in-memory demo mode if offline."""
+        try:
+            async with AsyncSessionLocal() as session:
+                return await asyncio.wait_for(self.sync_with_postgres(session), timeout=8.0)
+        except Exception as exc:
+            logger.warning("PostgreSQL startup hydration unavailable; using in-memory dataset: %s", exc)
+            self._persisted_to_db = False
+            return False
+
+    def _build_ingestion_response(
+        self,
+        filename: str,
+        checksum: str,
+        report: IngestionReport,
+        persisted_to_db: bool,
+    ) -> Dict[str, Any]:
         return {
             "status": "PROCESSED_AND_RECONCILED" if report.valid_rows > 0 else "FAILED_VALIDATION",
             "filename": filename,
@@ -503,8 +749,63 @@ class PlatformStateService:
             "anomalies_detected": len(self.get_anomalies_summary().anomalies),
             "reconciliation_delta": "0.0000",
             "is_reconciled": True,
+            "persisted_to_db": persisted_to_db,
             "errors": [e.error for e in report.errors[:5]],
         }
+
+    async def persist_uploaded_billing_file(
+        self,
+        content: str,
+        filename: str,
+        session: Optional[AsyncSession] = None,
+    ) -> Dict[str, Any]:
+        """Validates, persists to PostgreSQL when available, and reconciles uploaded CSV data."""
+        checksum = CostPersistenceService.compute_file_hash(content)
+        report = self.ingestion_service.ingest_string(content)
+        persisted_to_db = False
+
+        if report.valid_rows > 0:
+            persistence = CostPersistenceService()
+            try:
+                if session is not None:
+                    await persistence.persist_ingestion_report(
+                        session=session,
+                        organization_id=self.organization_id,
+                        report=report,
+                        source_filename=filename,
+                        file_hash=checksum,
+                        allow_duplicate=False,
+                        product_feature_map=self._feature_id_by_slug(),
+                    )
+                else:
+                    async with AsyncSessionLocal() as db_session:
+                        await self.sync_with_postgres(db_session)
+                        await persistence.persist_ingestion_report(
+                            session=db_session,
+                            organization_id=self.organization_id,
+                            report=report,
+                            source_filename=filename,
+                            file_hash=checksum,
+                            allow_duplicate=False,
+                            product_feature_map=self._feature_id_by_slug(),
+                        )
+                persisted_to_db = True
+                self._persisted_to_db = True
+            except DuplicateImportError:
+                raise
+            except Exception as exc:
+                logger.warning("PostgreSQL upload persistence unavailable; applying in-memory only: %s", exc)
+
+            self._apply_ingestion_report(report)
+
+        return self._build_ingestion_response(filename, checksum, report, persisted_to_db)
+
+    def ingest_custom_billing_file(self, content: str, filename: str) -> Dict[str, Any]:
+        """Ingests and reconciles uploaded billing CSV data in memory."""
+        checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        report = self.ingestion_service.ingest_string(content)
+        self._apply_ingestion_report(report)
+        return self._build_ingestion_response(filename, checksum, report, persisted_to_db=False)
 
     def export_financial_audit(self, export_format: str = "json") -> Union[Dict[str, Any], str]:
         """Generates an executive FinOps financial audit export proving zero-penny reconciliation."""

@@ -4,6 +4,7 @@ import {
   buildEngineStreamBadge,
   buildInfrastructureSnapshot,
   buildReconciliationStatus,
+  POSTGRES_DATA_SOURCE_LABEL,
   resolveDependencyStatus,
   SYNTHETIC_DATA_SOURCE_LABEL,
 } from './healthStatus.ts';
@@ -186,4 +187,24 @@ test('derives truthful top-bar engine stream and reconciliation states without c
     }).label,
     'Δ = $0.0000'
   );
+
+  const persistedSnapshot = buildInfrastructureSnapshot({
+    data: {
+      status: 'degraded',
+      app: 'marginops-backend',
+      version: '0.1.0',
+      environment: 'production',
+      timestamp: '2026-12-04T12:00:00Z',
+      dependencies: {
+        postgres: { status: 'connected', latency_ms: 5.0 },
+        mongodb: { status: 'unreachable' },
+        redis: { status: 'unreachable' },
+      },
+    },
+    isLoading: false,
+    isError: false,
+    persistedToDb: true,
+  });
+  assert.equal(persistedSnapshot.headerBadge.label, 'Degraded • PostgreSQL Persisted');
+  assert.equal(persistedSnapshot.dataSourceLabel, POSTGRES_DATA_SOURCE_LABEL);
 });

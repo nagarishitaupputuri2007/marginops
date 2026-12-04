@@ -3,6 +3,7 @@ import math
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
 from app.core.redis_cache import cache_aside, RedisCacheService
+from app.services.cost_persistence import DuplicateImportError
 from app.services.platform_state import PlatformStateService
 
 router = APIRouter(prefix="/costs", tags=["Cost Intelligence"])
@@ -104,7 +105,13 @@ async def upload_billing_dataset(
         )
 
     state = PlatformStateService.get_instance()
-    result = state.ingest_custom_billing_file(content_str, filename=file.filename)
+    try:
+        result = await state.persist_uploaded_billing_file(content_str, filename=file.filename)
+    except DuplicateImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        )
     # Invalidate cached cost summary data after new dataset ingestion
     await RedisCacheService.invalidate_namespace("costs")
     return result

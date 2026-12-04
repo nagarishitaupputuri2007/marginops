@@ -81,6 +81,7 @@ export const DashboardPage: React.FC = () => {
     data: health,
     isLoading: healthLoading,
     isError: healthError,
+    persistedToDb: kpi?.persisted_to_db,
   });
   const reconciliation = buildReconciliationStatus({
     isReconciled: kpi?.is_reconciled,
@@ -186,7 +187,9 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="mt-2 text-[11px] text-zinc-400 flex items-center gap-1">
             <span className="text-zinc-400">
-              {kpi ? `${kpi.total_records_ingested.toLocaleString('en-US')} synthetic billing records` : 'Dataset status pending'}
+              {kpi
+                ? `${kpi.total_records_ingested.toLocaleString('en-US')} ${kpi.persisted_to_db ? 'persisted billing records' : 'synthetic billing records'}`
+                : 'Dataset status pending'}
             </span>
           </div>
         </div>

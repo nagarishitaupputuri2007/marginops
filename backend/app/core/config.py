@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     ]
 
     # PostgreSQL
+    DATABASE_URL: str = ""
     POSTGRES_USER: str = "marginops"
     POSTGRES_PASSWORD: str = "marginops_secret"
     POSTGRES_HOST: str = "localhost"
@@ -47,6 +48,13 @@ class Settings(BaseSettings):
 
     @property
     def async_postgres_url(self) -> str:
+        raw_url = (self.DATABASE_URL or "").strip()
+        if raw_url:
+            if raw_url.startswith("postgres://"):
+                raw_url = "postgresql+asyncpg://" + raw_url[len("postgres://") :]
+            elif raw_url.startswith("postgresql://"):
+                raw_url = "postgresql+asyncpg://" + raw_url[len("postgresql://") :]
+            return raw_url.replace("sslmode=", "ssl=")
         return (
             f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@"
             f"{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"

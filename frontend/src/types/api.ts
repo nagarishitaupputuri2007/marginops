@@ -47,6 +47,7 @@ export interface KpiSummary {
   providers_breakdown: ProviderBreakdown[];
   reconciliation_delta: string;
   is_reconciled: boolean;
+  persisted_to_db?: boolean;
 }
 
 export interface DailySpendPoint {

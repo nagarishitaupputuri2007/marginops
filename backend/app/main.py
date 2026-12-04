@@ -3,17 +3,22 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.database import ensure_postgres_schema
 from app.core.mongo import close_mongo_client
 from app.core.redis import close_redis_client
 from app.core.rate_limiter import RateLimitMiddleware
 from app.api.v1.endpoints import ssr
 from app.api.v1.router import api_router
+from app.services.platform_state import PlatformStateService
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager handling application startup and graceful shutdown."""
-    # Startup actions
+    # Startup actions: ensure relational tables and hydrate persisted billing records if DB is reachable
+    schema_ready = await ensure_postgres_schema()
+    if schema_ready:
+        await PlatformStateService.get_instance().hydrate_from_postgres()
     yield
     # Shutdown actions: gracefully close asynchronous connection pools
     await close_mongo_client()

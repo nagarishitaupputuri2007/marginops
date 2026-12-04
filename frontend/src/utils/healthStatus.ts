@@ -21,6 +21,7 @@ export interface HealthQueryInput {
   data?: HealthResponse;
   isLoading: boolean;
   isError: boolean;
+  persistedToDb?: boolean;
 }
 
 /**
@@ -114,14 +115,15 @@ export function buildReconciliationStatus(input: {
 
 export const SYNTHETIC_DATA_SOURCE_LABEL =
   'Synthetic CSV — In-Memory (Not Database-Persisted)';
+export const POSTGRES_DATA_SOURCE_LABEL =
+  'PostgreSQL — Persisted Billing Ledger';
 
 /**
  * Derives truthful infrastructure health and dataset provenance labels for DashboardPage.
- * Never reports "Live Production" or "Persistent Storage" when dependencies are disconnected,
- * and keeps dataset provenance independent of database connectivity.
+ * Only reports PostgreSQL persistence when the backend confirms persisted_to_db === true.
  */
 export function buildInfrastructureSnapshot(input: HealthQueryInput): InfrastructureSnapshot {
-  const { data, isLoading, isError } = input;
+  const { data, isLoading, isError, persistedToDb } = input;
   const rawDeps = data?.dependencies;
   const deps =
     rawDeps && typeof rawDeps === 'object' && !Array.isArray(rawDeps)
@@ -131,12 +133,16 @@ export function buildInfrastructureSnapshot(input: HealthQueryInput): Infrastruc
   const postgres = resolveDependencyStatus(deps?.postgres, { isLoading, isError });
   const mongodb = resolveDependencyStatus(deps?.mongodb, { isLoading, isError });
   const redis = resolveDependencyStatus(deps?.redis, { isLoading, isError });
+  const dataSourceLabel =
+    persistedToDb === true ? POSTGRES_DATA_SOURCE_LABEL : SYNTHETIC_DATA_SOURCE_LABEL;
+  const datasetTag =
+    persistedToDb === true ? 'PostgreSQL Persisted' : 'Synthetic Demo Data';
 
   if (isLoading) {
     return {
       headerBadge: { label: 'Checking Health...', tone: 'neutral' },
       appStatus: { label: 'CHECKING', tone: 'neutral' },
-      dataSourceLabel: SYNTHETIC_DATA_SOURCE_LABEL,
+      dataSourceLabel,
       postgres,
       mongodb,
       redis,
@@ -147,7 +153,7 @@ export function buildInfrastructureSnapshot(input: HealthQueryInput): Infrastruc
     return {
       headerBadge: { label: 'API Unreachable', tone: 'error' },
       appStatus: { label: 'UNREACHABLE', tone: 'error' },
-      dataSourceLabel: SYNTHETIC_DATA_SOURCE_LABEL,
+      dataSourceLabel,
       postgres,
       mongodb,
       redis,
@@ -163,10 +169,10 @@ export function buildInfrastructureSnapshot(input: HealthQueryInput): Infrastruc
 
   if (rawAppStatus === 'healthy' && allConnected) {
     appStatus = { label: 'HEALTHY', tone: 'healthy' };
-    headerBadge = { label: 'Healthy • Synthetic Demo Data', tone: 'healthy' };
+    headerBadge = { label: `Healthy • ${datasetTag}`, tone: 'healthy' };
   } else if (rawAppStatus === 'degraded' || rawAppStatus === 'healthy') {
     appStatus = { label: 'DEGRADED', tone: 'degraded' };
-    headerBadge = { label: 'Degraded • Synthetic Demo Data', tone: 'degraded' };
+    headerBadge = { label: `Degraded • ${datasetTag}`, tone: 'degraded' };
   } else {
     appStatus = { label: 'UNAVAILABLE', tone: 'error' };
     headerBadge = { label: 'Health Unavailable', tone: 'error' };
@@ -175,7 +181,7 @@ export function buildInfrastructureSnapshot(input: HealthQueryInput): Infrastruc
   return {
     headerBadge,
     appStatus,
-    dataSourceLabel: SYNTHETIC_DATA_SOURCE_LABEL,
+    dataSourceLabel,
     postgres,
     mongodb,
     redis,
