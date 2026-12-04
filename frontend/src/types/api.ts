@@ -1,20 +1,25 @@
+export type DependencyConnectionStatus = 'connected' | 'unreachable';
+
 export interface DependencyHealth {
-  status: 'connected' | 'unreachable';
-  latency_ms?: number;
-  error?: string;
+  status: DependencyConnectionStatus | string;
+  latency_ms?: number | null;
+  error?: string | null;
+}
+
+export interface HealthDependencies {
+  postgres?: DependencyHealth;
+  mongodb?: DependencyHealth;
+  redis?: DependencyHealth;
+  [key: string]: DependencyHealth | undefined;
 }
 
 export interface HealthResponse {
-  status: 'healthy' | 'degraded';
+  status: 'healthy' | 'degraded' | string;
   app: string;
   version: string;
   environment: string;
   timestamp: string;
-  dependencies: {
-    postgres: DependencyHealth;
-    mongodb: DependencyHealth;
-    redis: DependencyHealth;
-  };
+  dependencies?: HealthDependencies;
 }
 
 export interface ProviderBreakdown {

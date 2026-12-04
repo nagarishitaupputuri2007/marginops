@@ -73,7 +73,17 @@ export function setStoredToken(token: string | null): void {
 // Health check
 export async function fetchHealth(): Promise<HealthResponse> {
   const response = await apiClient.get<HealthResponse>('/health');
-  return response.data;
+  const data = response.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Invalid health response payload');
+  }
+  return {
+    ...data,
+    dependencies:
+      data.dependencies && typeof data.dependencies === 'object' && !Array.isArray(data.dependencies)
+        ? data.dependencies
+        : {},
+  };
 }
 
 // Cost Intelligence

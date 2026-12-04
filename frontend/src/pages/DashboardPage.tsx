@@ -8,6 +8,12 @@ import {
   fetchSpendForecast,
 } from '@/services/api';
 import {
+  buildInfrastructureSnapshot,
+  buildReconciliationStatus,
+  type HealthTone,
+  type StatusPresentation,
+} from '@/utils/healthStatus';
+import {
   DollarSign,
   TrendingDown,
   AlertTriangle,
@@ -20,36 +26,92 @@ import {
   Cpu,
   CheckCircle2,
   Building,
+  RefreshCw,
 } from 'lucide-react';
 
+const BADGE_STYLES: Record<HealthTone, string> = {
+  healthy: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+  degraded: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+  error: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+  neutral: 'bg-zinc-800/80 text-zinc-300 border-zinc-700/60',
+};
+
+const TEXT_STYLES: Record<HealthTone, string> = {
+  healthy: 'text-emerald-400',
+  degraded: 'text-amber-400',
+  error: 'text-rose-400',
+  neutral: 'text-zinc-400',
+};
+
 export const DashboardPage: React.FC = () => {
-  const { data: kpi, isLoading: kpiLoading } = useQuery({
+  const {
+    data: kpi,
+    isLoading: kpiLoading,
+    isError: kpiError,
+    refetch: refetchKpi,
+  } = useQuery({
     queryKey: ['kpi-summary'],
     queryFn: fetchKpiSummary,
     refetchInterval: 15000,
   });
 
-  const { data: health } = useQuery({
+  const {
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+    refetch: refetchHealth,
+  } = useQuery({
     queryKey: ['system-health'],
     queryFn: fetchHealth,
     refetchInterval: 15000,
   });
 
-  const { data: forecast } = useQuery({
+  const {
+    data: forecast,
+    isLoading: forecastLoading,
+    isError: forecastError,
+    refetch: refetchForecast,
+  } = useQuery({
     queryKey: ['spend-forecast', 30],
     queryFn: () => fetchSpendForecast(30),
     refetchInterval: 30000,
   });
+
+  const infra = buildInfrastructureSnapshot({
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+  });
+  const reconciliation = buildReconciliationStatus({
+    isReconciled: kpi?.is_reconciled,
+    delta: kpi?.reconciliation_delta,
+    isLoading: kpiLoading,
+    isError: kpiError,
+  });
+
+  const dependencyItems: Array<{
+    key: string;
+    label: string;
+    icon: typeof Database;
+    status: StatusPresentation;
+  }> = [
+    { key: 'postgres', label: 'PostgreSQL', icon: Database, status: infra.postgres },
+    { key: 'mongodb', label: 'MongoDB', icon: Layers, status: infra.mongodb },
+    { key: 'redis', label: 'Redis', icon: Zap, status: infra.redis },
+  ];
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Executive Command Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-6">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-xl font-semibold text-zinc-100 tracking-tight">Executive Cost Command Center</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Live Production
+            <span
+              data-testid="health-header-badge"
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${BADGE_STYLES[infra.headerBadge.tone]}`}
+            >
+              {infra.headerBadge.label}
             </span>
           </div>
           <p className="text-zinc-400 text-xs mt-1">
@@ -62,9 +124,9 @@ export const DashboardPage: React.FC = () => {
             <span className="text-zinc-400">Organization:</span>
             <span className="font-medium text-zinc-200">{kpi?.organization_name || 'Acme Cloud AI Inc.'}</span>
           </div>
-          <div className="bg-[#12141e] border border-zinc-800/90 rounded-lg px-3 py-1.5 text-xs font-mono text-emerald-400 flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Audit Δ: $0.0000</span>
+          <div className={`bg-[#12141e] border border-zinc-800/90 rounded-lg px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 ${TEXT_STYLES[reconciliation.tone]}`}>
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Audit {reconciliation.label}</span>
           </div>
           <a
             href={`${API_BASE_URL}/report`}
@@ -77,6 +139,37 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* API / Health Unavailable Alert */}
+      {(kpiError || healthError) && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-200"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+            <span>
+              {healthError && kpiError
+                ? 'Backend API and infrastructure health endpoints are currently unreachable.'
+                : healthError
+                ? 'Infrastructure health check (/api/v1/health) failed; dependency states cannot be verified.'
+                : 'KPI summary request (/api/v1/costs/summary) failed.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void refetchHealth();
+              void refetchKpi();
+              void refetchForecast();
+            }}
+            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-100 font-medium inline-flex items-center gap-1.5 transition"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Primary KPI Metrics Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Net Multi-Cloud Spend */}
@@ -87,12 +180,14 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold tracking-tight text-zinc-100">
-              {kpiLoading ? '...' : `$${kpi?.total_net_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : `$${kpi.total_net_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
-            <span className="text-xs text-zinc-400 font-medium">USD</span>
+            {!kpiError && kpi && <span className="text-xs text-zinc-400 font-medium">USD</span>}
           </div>
           <div className="mt-2 text-[11px] text-zinc-400 flex items-center gap-1">
-            <span className="text-zinc-400">1,803 normalized billing records</span>
+            <span className="text-zinc-400">
+              {kpi ? `${kpi.total_records_ingested.toLocaleString('en-US')} synthetic billing records` : 'Dataset status pending'}
+            </span>
           </div>
         </div>
 
@@ -104,20 +199,22 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold tracking-tight text-zinc-100">
-              {kpiLoading ? '...' : `$${kpi?.mtd_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : `$${kpi.mtd_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
-            <span className="text-xs text-zinc-400 font-mono">
-              / ${kpi?.monthly_budget.toLocaleString('en-US')}
-            </span>
+            {!kpiError && kpi && (
+              <span className="text-xs text-zinc-400 font-mono">
+                / ${kpi.monthly_budget.toLocaleString('en-US')}
+              </span>
+            )}
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-400">
-            <span>{kpi?.burn_rate_percent}% consumed</span>
-            <span className="text-emerald-400 font-medium">Within Target</span>
+            <span>{kpi ? `${kpi.burn_rate_percent}% consumed` : 'Budget status unavailable'}</span>
+            {kpi && <span className="text-emerald-400 font-medium">Within Target</span>}
           </div>
           <div className="w-full bg-zinc-800/80 h-1.5 rounded-full mt-2 overflow-hidden">
             <div
               className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(kpi?.burn_rate_percent || 30, 100)}%` }}
+              style={{ width: `${kpi ? Math.min(kpi.burn_rate_percent, 100) : 0}%` }}
             />
           </div>
         </div>
@@ -130,12 +227,12 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold tracking-tight text-zinc-100">
-              {kpiLoading ? '...' : `${kpi?.blended_gross_margin_percent.toFixed(1)}%`}
+              {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : `${kpi.blended_gross_margin_percent.toFixed(1)}%`}
             </span>
-            <span className="text-xs text-zinc-400 font-medium">Target 70%</span>
+            {!kpiError && kpi && <span className="text-xs text-zinc-400 font-medium">Target 70%</span>}
           </div>
           <div className="mt-2 text-[11px] text-amber-400/90 flex items-center gap-1 font-medium">
-            <span>Alert: AI Copilot RAG at 51.7%</span>
+            <span>{kpi ? 'Alert: AI Copilot RAG at 51.7%' : 'Margin metrics unavailable'}</span>
           </div>
         </div>
 
@@ -147,14 +244,19 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl font-semibold tracking-tight text-zinc-100">
-              {kpiLoading ? '...' : kpi?.active_anomalies_count}
+              {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : kpi.active_anomalies_count}
             </span>
-            <span className="text-xs text-amber-400/90 font-medium">
-              ({kpi?.critical_anomalies_count} Critical)
-            </span>
+            {!kpiError && kpi && (
+              <span className="text-xs text-amber-400/90 font-medium">
+                ({kpi.critical_anomalies_count} Critical)
+              </span>
+            )}
           </div>
           <div className="mt-2 text-[11px] text-zinc-400">
-            Estimated Impact: <span className="text-zinc-200 font-mono">${kpi?.total_anomalous_impact.toFixed(2)}</span>
+            Estimated Impact:{' '}
+            <span className="text-zinc-200 font-mono">
+              {kpi ? `$${kpi.total_anomalous_impact.toFixed(2)}` : 'Unavailable'}
+            </span>
           </div>
         </div>
       </div>
@@ -212,15 +314,25 @@ export const DashboardPage: React.FC = () => {
 
           {/* Hare-Niemeyer Invariant Callout */}
           <div className="mt-6 p-4 rounded-lg bg-zinc-900/70 border border-zinc-800 text-xs flex items-start gap-3">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+            {reconciliation.tone === 'healthy' ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${TEXT_STYLES[reconciliation.tone]}`} />
+            )}
             <div>
               <p className="font-medium text-zinc-200">
-                Deterministic Hare-Niemeyer Attribution Reconciled
+                {kpiLoading
+                  ? 'Checking Deterministic Attribution Ledger'
+                  : kpiError || !kpi
+                  ? 'Reconciliation Telemetry Unavailable'
+                  : 'Deterministic Hare-Niemeyer Attribution Reconciled'}
               </p>
               <p className="text-zinc-400 text-[11px] mt-1 leading-relaxed">
-                Zero penny discrepancy confirmed across all 1,803 billing items.
-                Source spend (${kpi?.total_net_spend.toFixed(2)}) perfectly equals Allocated ($
-                {kpi?.total_net_spend.toFixed(2)}) with residual Delta = $0.0000.
+                {kpiLoading
+                  ? 'Fetching reconciliation metrics from /api/v1/costs/summary...'
+                  : kpi
+                  ? `Zero penny discrepancy confirmed across all ${kpi.total_records_ingested.toLocaleString('en-US')} synthetic billing items. Source spend ($${kpi.total_net_spend.toFixed(2)}) perfectly equals Allocated ($${kpi.total_net_spend.toFixed(2)}) with residual Delta = $${kpi.reconciliation_delta}.`
+                  : 'Reconciliation telemetry unavailable while KPI summary endpoint is unreachable.'}
               </p>
             </div>
           </div>
@@ -243,17 +355,33 @@ export const DashboardPage: React.FC = () => {
               <div className="p-3.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
                 <span className="text-[11px] text-zinc-400 block font-medium">30-Day Projected Spend</span>
                 <span className="text-xl font-semibold tracking-tight text-zinc-100 mt-1 block">
-                  ${forecast ? Number(forecast.projected_total_spend).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '...'}
+                  {forecastLoading
+                    ? '...'
+                    : forecastError || !forecast
+                    ? 'Unavailable'
+                    : `$${Number(forecast.projected_total_spend).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 </span>
-                <span className="text-[11px] text-emerald-400 flex items-center gap-1 mt-1 font-medium">
-                  <TrendingDown className="h-3 w-3" /> Trajectory within quarterly budget limit
+                <span className={`text-[11px] flex items-center gap-1 mt-1 font-medium ${forecast && !forecastError ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                  {forecast && !forecastError ? (
+                    <>
+                      <TrendingDown className="h-3 w-3" /> Trajectory within quarterly budget limit
+                    </>
+                  ) : forecastLoading ? (
+                    'Calculating spend trajectory...'
+                  ) : (
+                    'Forecast telemetry unavailable'
+                  )}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
                 <span className="text-[11px] text-zinc-400 block font-medium">Current Daily Burn Rate</span>
                 <span className="text-lg font-semibold text-zinc-200 mt-1 block font-mono">
-                  ${forecast ? Number(forecast.daily_burn_rate).toFixed(2) : '...'}/day
+                  {forecastLoading
+                    ? '...'
+                    : forecastError || !forecast
+                    ? 'Unavailable'
+                    : `$${Number(forecast.daily_burn_rate).toFixed(2)}/day`}
                 </span>
               </div>
             </div>
@@ -328,29 +456,32 @@ export const DashboardPage: React.FC = () => {
 
       {/* Subsystem Readiness Footer */}
       <div className="p-4 rounded-xl border border-zinc-800/80 bg-[#0d0e15] flex flex-wrap items-center justify-between gap-4 text-xs">
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center gap-6">
           <div className="flex items-center gap-2">
             <Server className="h-3.5 w-3.5 text-zinc-400" />
             <span className="text-zinc-400">FastAPI Application:</span>
-            <span className="font-medium text-emerald-400 uppercase">{health?.status || 'Active'}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Database className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-zinc-400">PostgreSQL Ledger:</span>
-            <span className="font-medium text-zinc-300">
-              {health?.dependencies.postgres.status === 'connected' ? 'Connected' : 'Persistent Storage'}
+            <span className={`font-medium uppercase ${TEXT_STYLES[infra.appStatus.tone]}`}>
+              {infra.appStatus.label}
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <Layers className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-zinc-400">PyMongo Telemetry:</span>
-            <span className="font-medium text-zinc-300">
-              {health?.dependencies.mongodb.status === 'connected' ? 'Connected' : 'Async Time-Series'}
-            </span>
-          </div>
+          {dependencyItems.map((dep) => {
+            const DepIcon = dep.icon;
+            return (
+              <div key={dep.key} className="flex items-center gap-2" title={dep.status.detail || undefined}>
+                <DepIcon className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="text-zinc-400">{dep.label}:</span>
+                <span className={`font-medium ${TEXT_STYLES[dep.status.tone]}`}>
+                  {dep.status.label}
+                </span>
+                {dep.status.tone === 'healthy' && dep.status.detail && (
+                  <span className="text-zinc-500 font-mono text-[11px]">({dep.status.detail})</span>
+                )}
+              </div>
+            );
+          })}
         </div>
         <div className="text-zinc-400 font-mono text-[11px]">
-          Enterprise FinOps Platform v1.0 • Tenant Isolated
+          Data Source: {infra.dataSourceLabel}
         </div>
       </div>
     </div>

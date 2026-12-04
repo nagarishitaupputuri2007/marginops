@@ -1,6 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
+  buildEngineStreamBadge,
+  buildInfrastructureSnapshot,
+  buildReconciliationStatus,
+  type HealthTone,
+} from '@/utils/healthStatus';
+import { useQuery } from '@tanstack/react-query';
+import {
+  fetchCurrentUser,
+  fetchHealth,
+  fetchKpiSummary,
+  getStoredToken,
+  getTelemetryWebSocketUrl,
+} from '@/services/api';
+import {
   Layers,
   LayoutDashboard,
   BarChart3,
@@ -9,11 +23,11 @@ import {
   Bot,
   ShieldCheck,
   CheckCircle2,
+  AlertTriangle,
   Sliders,
   KeyRound,
 } from 'lucide-react';
 import { AuthModal } from '@/components/AuthModal';
-import { fetchCurrentUser, getStoredToken, getTelemetryWebSocketUrl } from '@/services/api';
 import type { UserProfile } from '@/types/api';
 
 export const RootLayout: React.FC = () => {
@@ -45,6 +59,53 @@ export const RootLayout: React.FC = () => {
       socket?.close();
     };
   }, []);
+
+  const {
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+  } = useQuery({
+    queryKey: ['system-health'],
+    queryFn: fetchHealth,
+    refetchInterval: 15000,
+  });
+
+  const {
+    data: kpi,
+    isLoading: kpiLoading,
+    isError: kpiError,
+  } = useQuery({
+    queryKey: ['kpi-summary'],
+    queryFn: fetchKpiSummary,
+    refetchInterval: 15000,
+  });
+
+  const infra = buildInfrastructureSnapshot({
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+  });
+  const engineStream = buildEngineStreamBadge(infra, wsConnected);
+  const reconciliation = buildReconciliationStatus({
+    isReconciled: kpi?.is_reconciled,
+    delta: kpi?.reconciliation_delta,
+    isLoading: kpiLoading,
+    isError: kpiError,
+  });
+
+  const DOT_COLORS: Record<HealthTone, string> = {
+    healthy: 'bg-emerald-400',
+    degraded: 'bg-amber-400',
+    error: 'bg-rose-400',
+    neutral: 'bg-zinc-400',
+  };
+
+  const STATUS_TEXT_COLORS: Record<HealthTone, string> = {
+    healthy: 'text-emerald-400',
+    degraded: 'text-amber-400',
+    error: 'text-rose-400',
+    neutral: 'text-zinc-400',
+  };
 
   const navItems = [
     { label: 'Overview', path: '/', icon: LayoutDashboard },
@@ -118,13 +179,17 @@ export const RootLayout: React.FC = () => {
           <div className="bg-[#12141e] border border-zinc-800/90 rounded-lg p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-zinc-400 font-medium">Reconciliation</span>
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-400 font-medium">
-                <CheckCircle2 className="h-3 w-3" />
-                Δ = $0.0000
+              <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-medium ${STATUS_TEXT_COLORS[reconciliation.tone]}`}>
+                {reconciliation.tone === 'healthy' ? (
+                  <CheckCircle2 className="h-3 w-3" />
+                ) : reconciliation.tone !== 'neutral' ? (
+                  <AlertTriangle className="h-3 w-3" />
+                ) : null}
+                {reconciliation.label}
               </span>
             </div>
             <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/60">
-              <span className="truncate">Acme Cloud AI</span>
+              <span className="truncate">{kpi?.organization_name || 'Acme Cloud AI'}</span>
               <span className="font-mono text-zinc-400">AWS • GCP • AZ</span>
             </div>
           </div>
@@ -171,18 +236,16 @@ export const RootLayout: React.FC = () => {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  wsConnected ? 'bg-emerald-400' : 'bg-zinc-400'
-                }`}
-              ></span>
-              <span className="font-medium">
-                {wsConnected ? 'Live Telemetry Stream' : 'All 5 Engines Operational'}
-              </span>
+              <span className={`h-1.5 w-1.5 rounded-full ${DOT_COLORS[engineStream.tone]}`}></span>
+              <span className="font-medium">{engineStream.label}</span>
             </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/60 border border-zinc-800/80 text-[11px] text-zinc-400 font-mono">
-              <ShieldCheck className="h-3.5 w-3.5 text-zinc-400" />
-              <span>SOC2 Reconciled</span>
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/60 border border-zinc-800/80 text-[11px] font-mono ${STATUS_TEXT_COLORS[reconciliation.tone]}`}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                {reconciliation.tone === 'healthy'
+                  ? `Ledger Reconciled (${reconciliation.label})`
+                  : `Ledger ${reconciliation.label}`}
+              </span>
             </div>
           </div>
         </header>
