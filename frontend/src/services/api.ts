@@ -21,7 +21,24 @@ import type {
   UserProfile,
 } from '@/types/api';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+function resolveApiBaseUrl(): string {
+  const raw = (import.meta.env.VITE_API_URL || '').trim();
+  if (!raw) return '/api/v1';
+  const trimmed = raw.replace(/\/+$/, '');
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+export function getTelemetryWebSocketUrl(): string {
+  if (API_BASE_URL.startsWith('http://') || API_BASE_URL.startsWith('https://')) {
+    const url = new URL(API_BASE_URL);
+    const wsProto = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProto}//${url.host}${url.pathname.replace(/\/+$/, '')}/ws/telemetry`;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  return `${protocol}://${window.location.host}/api/v1/ws/telemetry`;
+}
 const AUTH_TOKEN_KEY = 'marginops_access_token';
 
 export const apiClient = axios.create({

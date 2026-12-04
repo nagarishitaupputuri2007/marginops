@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from app.core.config import resolve_data_dir
 from app.models.enums import UnitMetricType, UserRole
 from app.core.security import hash_password
 from app.schemas.auth import UserProfileResponse
@@ -48,9 +49,9 @@ class PlatformStateService:
         self.organization_id = uuid.UUID("11111111-2222-3333-4444-555555555555")
         self.organization_name = "Acme Cloud AI Inc."
 
-        base_dir = Path(__file__).resolve().parents[3]  # repo root
-        self.csv_path = base_dir / "data" / "synthetic" / "cloud_billing_120d.csv"
-        self.ground_truth_path = base_dir / "data" / "evaluation" / "ground_truth_anomalies.json"
+        data_dir = resolve_data_dir()
+        self.csv_path = data_dir / "synthetic" / "cloud_billing_120d.csv"
+        self.ground_truth_path = data_dir / "evaluation" / "ground_truth_anomalies.json"
 
         # Engines
         self.ingestion_service = BillingIngestionService()

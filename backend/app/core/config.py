@@ -1,7 +1,18 @@
 """MarginOps Central Application Configuration."""
+from pathlib import Path
 from typing import List, Union
 from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def resolve_data_dir() -> Path:
+    """Locates the MarginOps data directory across bare-metal repo and Docker layouts."""
+    current = Path(__file__).resolve()
+    for parent in current.parents:
+        candidate = parent / "data"
+        if candidate.is_dir():
+            return candidate
+    return current.parents[2] / "data"
 
 
 class Settings(BaseSettings):

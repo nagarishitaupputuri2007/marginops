@@ -13,7 +13,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { AuthModal } from '@/components/AuthModal';
-import { fetchCurrentUser, getStoredToken } from '@/services/api';
+import { fetchCurrentUser, getStoredToken, getTelemetryWebSocketUrl } from '@/services/api';
 import type { UserProfile } from '@/types/api';
 
 export const RootLayout: React.FC = () => {
@@ -31,8 +31,7 @@ export const RootLayout: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const wsUrl = `${protocol}://${window.location.host}/api/v1/ws/telemetry`;
+    const wsUrl = getTelemetryWebSocketUrl();
     let socket: WebSocket | null = null;
     try {
       socket = new WebSocket(wsUrl);

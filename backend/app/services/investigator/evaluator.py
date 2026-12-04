@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
+from app.core.config import resolve_data_dir
 from app.services.anomaly_detection.models import AnomalyType, DetectedAnomaly
 from app.services.investigator.agent import EvidenceLedInvestigator
 from app.services.investigator.models import InvestigationReport
@@ -48,9 +49,7 @@ class LLMEvalRunner:
         if dataset_path:
             self.dataset_path = Path(dataset_path)
         else:
-            # Locate relative to project root
-            base_dir = Path(__file__).resolve().parents[4]
-            self.dataset_path = base_dir / "data" / "evaluation" / "ground_truth_anomalies.json"
+            self.dataset_path = resolve_data_dir() / "evaluation" / "ground_truth_anomalies.json"
 
     def load_dataset(self) -> Dict[str, Any]:
         """Loads the ground truth evaluation dataset from disk."""

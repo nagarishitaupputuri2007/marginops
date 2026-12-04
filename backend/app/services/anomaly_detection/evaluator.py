@@ -7,6 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.core.config import resolve_data_dir
+
 from app.services.anomaly_detection.engine import AnomalyDetectionEngine
 from app.services.anomaly_detection.models import DetectedAnomaly
 from app.services.billing_ingestion import BillingIngestionService
@@ -68,9 +70,9 @@ class AnomalyBenchmarkEvaluator:
         ground_truth_path: Optional[Path] = None,
         billing_csv_path: Optional[Path] = None,
     ):
-        base_dir = Path(__file__).resolve().parents[4]  # repo root (marginops)
-        self.ground_truth_path = ground_truth_path or (base_dir / "data" / "evaluation" / "ground_truth_anomalies.json")
-        self.billing_csv_path = billing_csv_path or (base_dir / "data" / "synthetic" / "cloud_billing_120d.csv")
+        data_dir = resolve_data_dir()
+        self.ground_truth_path = ground_truth_path or (data_dir / "evaluation" / "ground_truth_anomalies.json")
+        self.billing_csv_path = billing_csv_path or (data_dir / "synthetic" / "cloud_billing_120d.csv")
 
     def load_ground_truth(self) -> Dict[str, Any]:
         """Loads the isolated ground truth anomaly manifest."""

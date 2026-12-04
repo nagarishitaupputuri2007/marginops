@@ -47,8 +47,8 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: marginops-backend
     restart: unless-stopped
     ports:

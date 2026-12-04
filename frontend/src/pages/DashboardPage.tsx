@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
+  API_BASE_URL,
   fetchKpiSummary,
   fetchHealth,
   fetchSpendForecast,
@@ -66,7 +67,7 @@ export const DashboardPage: React.FC = () => {
             <span>Audit Δ: $0.0000</span>
           </div>
           <a
-            href="/api/v1/report"
+            href={`${API_BASE_URL}/report`}
             target="_blank"
             rel="noreferrer"
             className="bg-[#12141e] hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition"
