@@ -9,18 +9,24 @@ from app.core.redis import close_redis_client
 from app.core.rate_limiter import RateLimitMiddleware
 from app.api.v1.endpoints import ssr
 from app.api.v1.router import api_router
+from app.services.mongo_crud import MongoTelemetryAnnotationService
 from app.services.platform_state import PlatformStateService
+from app.workers.scheduler import cron_scheduler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager handling application startup and graceful shutdown."""
-    # Startup actions: ensure relational tables and hydrate persisted billing records if DB is reachable
+    # Startup actions: ensure relational tables, hydrate Postgres/Mongo if reachable, and start cron loop
     schema_ready = await ensure_postgres_schema()
+    state = PlatformStateService.get_instance()
     if schema_ready:
-        await PlatformStateService.get_instance().hydrate_from_postgres()
+        await state.hydrate_from_postgres()
+    await MongoTelemetryAnnotationService.ensure_mongo_seeded(str(state.organization_id))
+    cron_scheduler.start(tick_seconds=30.0)
     yield
-    # Shutdown actions: gracefully close asynchronous connection pools
+    # Shutdown actions: stop scheduler and gracefully close asynchronous connection pools
+    await cron_scheduler.stop()
     await close_mongo_client()
     await close_redis_client()
 

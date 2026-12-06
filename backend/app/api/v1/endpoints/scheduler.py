@@ -6,6 +6,17 @@ from app.workers.scheduler import CronJobStatus, cron_scheduler
 router = APIRouter(prefix="/scheduler", tags=["Scheduled Jobs & Background Tasks"])
 
 
+@router.get("/status", response_model=Dict[str, Any])
+async def get_scheduler_status() -> Dict[str, Any]:
+    """Reports whether the automatic background cron loop is active and job counts."""
+    jobs = cron_scheduler.list_jobs()
+    return {
+        "is_running": cron_scheduler.is_running,
+        "jobs_count": len(jobs),
+        "jobs": [j.model_dump() for j in jobs],
+    }
+
+
 @router.get("/jobs", response_model=List[CronJobStatus])
 async def list_scheduled_jobs() -> List[CronJobStatus]:
     """Retrieves all registered scheduled cron routines and their execution history."""

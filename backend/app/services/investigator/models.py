@@ -72,20 +72,35 @@ class TokenUsageAudit(BaseModel):
     total_tokens: int = Field(default=0, ge=0, description="Aggregated token volume")
     estimated_cost_usd: float = Field(default=0.0, ge=0.0, description="Calculated API cost in USD")
     latency_ms: float = Field(default=0.0, ge=0.0, description="Round-trip inference latency")
+    usage_source: str = Field(default="estimated", description="Token count origin: 'provider_reported' or 'estimated'")
 
     @classmethod
-    def calculate(cls, prompt_tokens: int, completion_tokens: int, latency_ms: float = 350.0, model_name: str = "gemini-1.5-pro") -> "TokenUsageAudit":
-        """Calculates exact token volume and dollar cost using enterprise pricing models."""
+    def calculate(
+        cls,
+        prompt_tokens: int,
+        completion_tokens: int,
+        latency_ms: float = 350.0,
+        model_name: str = "gemini-1.5-pro",
+        usage_source: str = "estimated",
+    ) -> "TokenUsageAudit":
+        """Calculates exact token volume and dollar cost using model-aware pricing rates."""
         total = prompt_tokens + completion_tokens
-        # $2.50 per 1M prompt tokens, $10.00 per 1M completion tokens
-        cost = (prompt_tokens * 0.0000025) + (completion_tokens * 0.00001)
+        pricing_per_token = {
+            "openai-gpt-4o-mini": (0.00000015, 0.00000060),
+            "gpt-4o-mini": (0.00000015, 0.00000060),
+            "google-gemini-1.5-pro": (0.0000025, 0.00001),
+            "gemini-1.5-pro": (0.0000025, 0.00001),
+        }
+        in_rate, out_rate = pricing_per_token.get(model_name, (0.0000025, 0.00001))
+        cost = (prompt_tokens * in_rate) + (completion_tokens * out_rate)
         return cls(
             model_name=model_name,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total,
             estimated_cost_usd=round(cost, 6),
-            latency_ms=latency_ms,
+            latency_ms=round(latency_ms, 2),
+            usage_source=usage_source,
         )
 
 

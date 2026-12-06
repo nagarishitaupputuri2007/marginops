@@ -6,6 +6,7 @@ Provides:
 2. SlackWebhookDispatcher: Asynchronous Block Kit webhook dispatcher for FinOps alerts.
 """
 import json
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
@@ -60,10 +61,10 @@ class LLMGatewayClient:
         return "\n".join(context_lines), citations, confidence
 
     @classmethod
-    async def _call_gemini(cls, query: str, system_context: str) -> Optional[str]:
-        """Invokes Google Gemini API over async httpx when GEMINI_API_KEY is configured."""
+    async def _call_gemini(cls, query: str, system_context: str) -> Tuple[Optional[str], Optional[Dict[str, int]]]:
+        """Invokes Google Gemini API over async httpx and extracts usageMetadata when available."""
         if not settings.GEMINI_API_KEY:
-            return None
+            return None, None
         payload = {
             "contents": [
                 {
@@ -88,9 +89,19 @@ class LLMGatewayClient:
                 )
                 resp.raise_for_status()
                 body = resp.json()
-                return body["candidates"][0]["content"]["parts"][0]["text"].strip()
+                text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+                meta = body.get("usageMetadata") or {}
+                usage = (
+                    {
+                        "prompt_tokens": int(meta.get("promptTokenCount", 0)),
+                        "completion_tokens": int(meta.get("candidatesTokenCount", 0)),
+                    }
+                    if meta
+                    else None
+                )
+                return text, usage
         except Exception:
-            return None
+            return None, None
 
     @classmethod
     async def _call_openai(
@@ -99,10 +110,10 @@ class LLMGatewayClient:
         system_context: str,
         tools: BoundedInvestigationTools,
         organization_id: Any,
-    ) -> Tuple[Optional[str], List[str]]:
-        """Invokes OpenAI Chat Completions with Function Calling schemas and executes tool calls."""
+    ) -> Tuple[Optional[str], List[str], Optional[Dict[str, int]]]:
+        """Invokes OpenAI Chat Completions with Function Calling and accumulates reported token usage."""
         if not settings.OPENAI_API_KEY:
-            return None, []
+            return None, [], None
         headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
         messages: List[Dict[str, Any]] = [
             {
@@ -122,11 +133,19 @@ class LLMGatewayClient:
             "tool_choice": "auto",
         }
         invoked_tools: List[str] = []
+        prompt_total = 0
+        completion_total = 0
+        has_usage = False
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
                 resp = await client.post(cls.OPENAI_ENDPOINT, headers=headers, json=payload)
                 resp.raise_for_status()
-                msg = resp.json()["choices"][0]["message"]
+                body = resp.json()
+                if isinstance(body.get("usage"), dict):
+                    has_usage = True
+                    prompt_total += int(body["usage"].get("prompt_tokens", 0))
+                    completion_total += int(body["usage"].get("completion_tokens", 0))
+                msg = body["choices"][0]["message"]
 
                 if msg.get("tool_calls"):
                     messages.append(msg)
@@ -146,15 +165,31 @@ class LLMGatewayClient:
                         json={"model": "gpt-4o-mini", "temperature": 0.2, "messages": messages},
                     )
                     followup.raise_for_status()
-                    return followup.json()["choices"][0]["message"]["content"].strip(), invoked_tools
+                    followup_body = followup.json()
+                    if isinstance(followup_body.get("usage"), dict):
+                        has_usage = True
+                        prompt_total += int(followup_body["usage"].get("prompt_tokens", 0))
+                        completion_total += int(followup_body["usage"].get("completion_tokens", 0))
+                    usage = (
+                        {"prompt_tokens": prompt_total, "completion_tokens": completion_total}
+                        if has_usage
+                        else None
+                    )
+                    return followup_body["choices"][0]["message"]["content"].strip(), invoked_tools, usage
 
-                return (msg.get("content") or "").strip(), invoked_tools
+                usage = (
+                    {"prompt_tokens": prompt_total, "completion_tokens": completion_total}
+                    if has_usage
+                    else None
+                )
+                return (msg.get("content") or "").strip(), invoked_tools, usage
         except Exception:
-            return None, invoked_tools
+            return None, invoked_tools, None
 
     @classmethod
     async def diagnose(cls, query: str) -> Dict[str, Any]:
         """Synthesizes a RAG & Function-Calling grounded diagnostic response."""
+        started = time.perf_counter()
         system_context, citations, confidence = cls._build_system_context(query)
 
         state = PlatformStateService.get_instance()
@@ -166,14 +201,15 @@ class LLMGatewayClient:
         provider = "marginops-grounded-synthesizer"
         diagnosis_text: Optional[str] = None
         tools_invoked: List[str] = []
+        provider_usage: Optional[Dict[str, int]] = None
 
         if settings.GEMINI_API_KEY:
-            diagnosis_text = await cls._call_gemini(query, system_context)
+            diagnosis_text, provider_usage = await cls._call_gemini(query, system_context)
             if diagnosis_text:
                 provider = "google-gemini-1.5-pro"
 
         if not diagnosis_text and settings.OPENAI_API_KEY:
-            diagnosis_text, tools_invoked = await cls._call_openai(
+            diagnosis_text, tools_invoked, provider_usage = await cls._call_openai(
                 query, system_context, tools, state.organization_id
             )
             if diagnosis_text:
@@ -202,13 +238,22 @@ class LLMGatewayClient:
                 f"{recommended_action}"
             )
 
-        prompt_tokens = len(query.split()) * 4 + len(system_context.split()) * 2
-        completion_tokens = max(48, len(diagnosis_text.split()) * 2)
+        elapsed_ms = max(0.1, (time.perf_counter() - started) * 1000.0)
+        if provider_usage and (provider_usage.get("prompt_tokens", 0) > 0 or provider_usage.get("completion_tokens", 0) > 0):
+            prompt_tokens = provider_usage.get("prompt_tokens", 0)
+            completion_tokens = provider_usage.get("completion_tokens", 0)
+            usage_source = "provider_reported"
+        else:
+            prompt_tokens = len(query.split()) * 4 + len(system_context.split()) * 2
+            completion_tokens = max(48, len(diagnosis_text.split()) * 2)
+            usage_source = "estimated_offline_synthesizer"
+
         token_usage = TokenUsageAudit.calculate(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            latency_ms=215.0,
+            latency_ms=elapsed_ms,
             model_name=provider,
+            usage_source=usage_source,
         )
 
         return {

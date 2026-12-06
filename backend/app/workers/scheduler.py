@@ -1,6 +1,7 @@
 """Asynchronous Scheduled Jobs & Periodic Cron Worker (Rubric: Scheduled jobs / cron)."""
 import asyncio
-from datetime import datetime, timezone
+from contextlib import suppress
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Callable, Dict, List, Optional
 from pydantic import BaseModel, Field
@@ -29,8 +30,14 @@ class AsyncCronScheduler:
     def __init__(self):
         self._jobs: Dict[str, CronJobStatus] = {}
         self._handlers: Dict[str, Callable] = {}
+        self._intervals: Dict[str, int] = {}
         self._is_running: bool = False
+        self._task: Optional[asyncio.Task] = None
         self._register_default_finops_jobs()
+
+    @property
+    def is_running(self) -> bool:
+        return self._is_running and self._task is not None and not self._task.done()
 
     def _register_default_finops_jobs(self):
         """Registers the 3 foundational enterprise FinOps automated background jobs."""
@@ -40,6 +47,7 @@ class AsyncCronScheduler:
             cron_expression="0 0 * * *",
             description="Reconciles cloud billing exports against allocation rules down to $0.00 penny balance.",
             handler=self._run_midnight_reconciliation,
+            interval_seconds=86400,
         )
         self.register_job(
             job_id="hourly_anomaly_sweep",
@@ -47,6 +55,7 @@ class AsyncCronScheduler:
             cron_expression="0 * * * *",
             description="Runs statistical Z-score algorithms across real-time telemetry to flag cost spikes.",
             handler=self._run_hourly_anomaly_sweep,
+            interval_seconds=3600,
         )
         self.register_job(
             job_id="cache_prewarm_sweep",
@@ -54,6 +63,7 @@ class AsyncCronScheduler:
             cron_expression="*/15 * * * *",
             description="Pre-warms KPI dashboard metrics and evicts expired temporal records.",
             handler=self._run_cache_prewarm_sweep,
+            interval_seconds=900,
         )
 
     def register_job(
@@ -63,6 +73,7 @@ class AsyncCronScheduler:
         cron_expression: str,
         description: str,
         handler: Callable,
+        interval_seconds: int = 3600,
     ):
         """Registers a scheduled cron job handler."""
         self._jobs[job_id] = CronJobStatus(
@@ -73,6 +84,7 @@ class AsyncCronScheduler:
             next_run_at=datetime.now(timezone.utc),
         )
         self._handlers[job_id] = handler
+        self._intervals[job_id] = interval_seconds
 
     def list_jobs(self) -> List[CronJobStatus]:
         """Lists all registered cron jobs with their execution state."""
@@ -91,13 +103,14 @@ class AsyncCronScheduler:
 
         job.last_status = "running"
         start_time = datetime.now(timezone.utc)
-        start_perf = asyncio.get_event_loop().time()
+        start_perf = asyncio.get_running_loop().time()
 
         try:
             result = await handler()
-            duration_ms = round((asyncio.get_event_loop().time() - start_perf) * 1000, 2)
+            duration_ms = round((asyncio.get_running_loop().time() - start_perf) * 1000, 2)
             job.last_status = "success"
             job.last_run_at = start_time
+            job.next_run_at = start_time + timedelta(seconds=self._intervals.get(job_id, 3600))
             job.last_duration_ms = duration_ms
             job.execution_count += 1
             job.last_result_summary = result
@@ -109,12 +122,49 @@ class AsyncCronScheduler:
                 "result": result,
             }
         except Exception as exc:
-            duration_ms = round((asyncio.get_event_loop().time() - start_perf) * 1000, 2)
+            duration_ms = round((asyncio.get_running_loop().time() - start_perf) * 1000, 2)
             job.last_status = "failed"
             job.last_run_at = start_time
+            job.next_run_at = start_time + timedelta(seconds=self._intervals.get(job_id, 3600))
             job.last_duration_ms = duration_ms
             job.last_result_summary = {"error": str(exc)}
             raise
+
+    async def run_due_jobs(self, now: Optional[datetime] = None) -> List[str]:
+        """Executes all enabled jobs whose next_run_at has elapsed."""
+        current = now or datetime.now(timezone.utc)
+        executed: List[str] = []
+        for job_id, job in list(self._jobs.items()):
+            if not job.is_enabled:
+                continue
+            if job.next_run_at is None or current >= job.next_run_at:
+                try:
+                    await self.execute_job(job_id)
+                    executed.append(job_id)
+                except Exception as exc:
+                    logger.warning("Scheduled job '%s' failed: %s", job_id, exc)
+        return executed
+
+    async def _scheduler_loop(self, tick_seconds: float) -> None:
+        while self._is_running:
+            await self.run_due_jobs()
+            await asyncio.sleep(tick_seconds)
+
+    def start(self, tick_seconds: float = 30.0) -> None:
+        """Starts the periodic background cron loop on the active asyncio event loop."""
+        if self.is_running:
+            return
+        self._is_running = True
+        self._task = asyncio.create_task(self._scheduler_loop(tick_seconds))
+
+    async def stop(self) -> None:
+        """Stops the background cron loop cleanly on application shutdown."""
+        self._is_running = False
+        if self._task is not None:
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
 
     # -------------------------------------------------------------------------
     # Built-in Scheduled Routine Handlers
@@ -133,10 +183,14 @@ class AsyncCronScheduler:
     async def _run_hourly_anomaly_sweep(self) -> Dict[str, Any]:
         from app.services.platform_state import PlatformStateService
         state = PlatformStateService.get_instance()
-        anomalies = state.get_anomalies()
+        anomalies = state.get_anomalies_summary().anomalies
         return {
             "evaluated_anomalies_count": len(anomalies),
-            "critical_flags": sum(1 for a in anomalies if a.severity.value == "critical"),
+            "critical_flags": sum(
+                1
+                for a in anomalies
+                if (a.severity.value if hasattr(a.severity, "value") else str(a.severity)) == "critical"
+            ),
             "sweep_status": "clean",
         }
 
