@@ -133,9 +133,10 @@ export const DashboardPage: React.FC = () => {
             href={`${API_BASE_URL}/report`}
             target="_blank"
             rel="noreferrer"
+            title="Open server-side rendered executive audit brief"
             className="bg-[#12141e] hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition"
           >
-            SSR Report ↗
+            Executive Report ↗
           </a>
         </div>
       </div>

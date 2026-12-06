@@ -85,6 +85,7 @@ export const OperationsPage: React.FC = () => {
       setCheckoutBanner(
         `Checkout session ${session.session_id} initialized ($${(session.amount_cents / 100).toLocaleString()}/mo)`
       );
+      queryClient.invalidateQueries({ queryKey: ['billing-subscription'] });
     },
   });
 
@@ -109,20 +110,31 @@ export const OperationsPage: React.FC = () => {
               Platform Operations, Telemetry Governance & Billing
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-zinc-800 text-zinc-300 border border-zinc-700/60">
-              Cron • NoSQL CRUD • SaaS Tier
+              Automation • Telemetry • Billing
             </span>
           </div>
           <p className="text-zinc-400 text-xs mt-1">
-            Automated background reconciliation schedules, MongoDB incident annotations, and commercial tenant billing.
+            Automated background reconciliation schedules, telemetry incident annotations, and commercial tenant billing.
           </p>
         </div>
 
         {subscription && (
           <div className="bg-[#12141e] border border-zinc-800 rounded-lg px-4 py-2 text-xs flex items-center gap-3">
             <CreditCard className="h-4 w-4 text-emerald-400" />
-            <div>
+            <div className="flex items-center gap-2">
               <span className="text-zinc-400">Active Tier: </span>
               <span className="text-zinc-100 font-semibold">{subscription.plan.name}</span>
+              {typeof subscription.persisted_to_db === 'boolean' && (
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                    subscription.persisted_to_db
+                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                      : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                  }`}
+                >
+                  {subscription.persisted_to_db ? 'PostgreSQL Synced' : 'Demo Runtime'}
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -134,7 +146,7 @@ export const OperationsPage: React.FC = () => {
           <div>
             <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
               <Clock className="h-4 w-4 text-zinc-400" />
-              Scheduled Background Jobs (Async Cron)
+              Automated Background Schedules
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
               Periodic ledger reconciliation, hourly Z-score sweeps, and Redis cache pre-warming.
@@ -188,7 +200,7 @@ export const OperationsPage: React.FC = () => {
           <div>
             <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
               <Database className="h-4 w-4 text-zinc-400" />
-              NoSQL Telemetry Annotations (MongoDB CRUD)
+              Telemetry Incident Annotations
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
               Attach operational notes to cloud telemetry streams (

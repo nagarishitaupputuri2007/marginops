@@ -225,7 +225,7 @@ MarginOps maintains a strict zero-regression quality standard. All financial alg
 
 ## Specification Documents, Live Deployment & Concept Map
 
-* **Live Application (Vercel)**: https://marginops-six.vercel.app
+* **Live Application (Vercel)**: https://marginops-ai.vercel.app
 * **Backend REST API (Render)**: https://marginops-api.onrender.com (Interactive OpenAPI Docs: https://marginops-api.onrender.com/docs)
 * **Concept map**: https://docs.google.com/spreadsheets/d/1jYH6p63yb_jnE16ushcTpBd-UNdYVKJORShPOH1RjZU/edit?gid=1#gid=1
 * **[Product Requirements Document (PRD)](PRD.md)**: Product goals, functional requirements, non-functional constraints, and user journeys.

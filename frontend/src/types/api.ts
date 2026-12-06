@@ -371,4 +371,5 @@ export interface SubscriptionStatus {
   status: string;
   last_payment_session_id: string;
   updated_at: string;
+  persisted_to_db?: boolean;
 }

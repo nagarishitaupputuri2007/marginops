@@ -133,7 +133,7 @@ export const RootLayout: React.FC = () => {
                 MarginOps
               </span>
               <span className="text-[10px] text-zinc-400 font-medium tracking-wide uppercase">
-                FinOps Enterprise
+                Cloud Margin Intelligence
               </span>
             </div>
           </div>

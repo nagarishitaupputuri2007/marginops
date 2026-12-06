@@ -21,7 +21,7 @@ async def login(credentials: UserLoginRequest) -> TokenResponse:
     state = PlatformStateService.get_instance()
     clean_email = sanitize_input(credentials.email.lower().strip())
     
-    user = state.get_user_by_email(clean_email)
+    user = await state.get_user_by_email_persistent(clean_email)
     if not user or not verify_password(credentials.password, user["hashed_password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -67,13 +67,13 @@ async def register(payload: UserRegisterRequest) -> UserProfileResponse:
     clean_email = sanitize_input(payload.email.lower().strip())
     clean_name = sanitize_input(payload.full_name.strip())
 
-    if state.get_user_by_email(clean_email):
+    if await state.get_user_by_email_persistent(clean_email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A user with this email address already exists.",
         )
 
-    user = state.register_user(
+    user = await state.register_user_persistent(
         email=clean_email,
         password=payload.password,
         full_name=clean_name,
@@ -136,10 +136,10 @@ async def oauth_login(payload: OAuthLoginRequest) -> TokenResponse:
     federated_email = f"oauth-{payload.auth_code[:8].lower()}@{provider}.corporate.com"
     federated_name = f"{provider.capitalize()} Federated User"
 
-    user = state.get_user_by_email(federated_email)
+    user = await state.get_user_by_email_persistent(federated_email)
     if not user:
         from app.models.enums import UserRole
-        user = state.register_user(
+        user = await state.register_user_persistent(
             email=federated_email,
             password="oauth-federated-managed-key",
             full_name=federated_name,

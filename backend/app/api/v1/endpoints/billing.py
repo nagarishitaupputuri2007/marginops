@@ -65,15 +65,6 @@ PLANS_CATALOG: Dict[str, BillingPlan] = {
     ),
 }
 
-# In-memory tenant subscription state for deterministic verification
-_org_subscription_state: Dict[str, Any] = {
-    "active_plan_id": "enterprise",
-    "status": "active",
-    "last_payment_session_id": "cs_seed_enterprise_2026",
-    "updated_at": datetime.now(timezone.utc).isoformat(),
-}
-
-
 def compute_webhook_signature(payload_bytes: bytes, secret: Optional[str] = None) -> str:
     """Computes HMAC-SHA256 webhook signature matching Stripe-style verification."""
     signing_secret = (secret or settings.STRIPE_WEBHOOK_SECRET).encode("utf-8")
@@ -89,14 +80,16 @@ async def list_billing_plans() -> List[BillingPlan]:
 @router.get("/subscription", response_model=Dict[str, Any])
 async def get_organization_subscription() -> Dict[str, Any]:
     """Returns the current tenant's commercial subscription tier and payment status."""
-    org_id = str(PlatformStateService.get_instance().organization_id)
-    plan = PLANS_CATALOG[_org_subscription_state["active_plan_id"]]
+    state = PlatformStateService.get_instance()
+    sub = state.get_subscription_state()
+    plan = PLANS_CATALOG[sub["active_plan_id"]]
     return {
-        "organization_id": org_id,
+        "organization_id": str(state.organization_id),
         "plan": plan.model_dump(),
-        "status": _org_subscription_state["status"],
-        "last_payment_session_id": _org_subscription_state["last_payment_session_id"],
-        "updated_at": _org_subscription_state["updated_at"],
+        "status": sub["status"],
+        "last_payment_session_id": sub["last_payment_session_id"],
+        "updated_at": sub["updated_at"],
+        "persisted_to_db": sub.get("persisted_to_db", False),
     }
 
 
@@ -111,10 +104,18 @@ async def create_checkout_session(req: CheckoutSessionRequest) -> CheckoutSessio
         )
 
     session_id = f"cs_live_{uuid.uuid4().hex[:16]}"
+    amount_cents = plan.monthly_price_usd * 100
+    state = PlatformStateService.get_instance()
+    await state.record_checkout_session(
+        session_id=session_id,
+        plan_id=plan.plan_id,
+        amount_cents=amount_cents,
+        customer_email=req.customer_email,
+    )
     return CheckoutSessionResponse(
         session_id=session_id,
         plan_id=plan.plan_id,
-        amount_cents=plan.monthly_price_usd * 100,
+        amount_cents=amount_cents,
         currency="usd",
         checkout_url=f"https://checkout.stripe.com/c/pay/{session_id}",
         status="open",
@@ -140,22 +141,30 @@ async def handle_payment_webhook(
     event = await request.json()
     event_type = event.get("type", "")
     data_obj = event.get("data", {})
+    state = PlatformStateService.get_instance()
 
     if event_type == "checkout.session.completed":
         plan_id = data_obj.get("plan_id", "enterprise")
-        if plan_id not in PLANS_CATALOG:
+        plan = PLANS_CATALOG.get(plan_id)
+        if not plan:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Unsupported plan_id '{plan_id}' in webhook payload.",
             )
-        _org_subscription_state["active_plan_id"] = plan_id
-        _org_subscription_state["status"] = "active"
-        _org_subscription_state["last_payment_session_id"] = data_obj.get("session_id", "cs_verified")
-        _org_subscription_state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        sub = await state.update_subscription_persistent(
+            plan_id=plan.plan_id,
+            status="active",
+            session_id=data_obj.get("session_id", "cs_verified"),
+            amount_cents=plan.monthly_price_usd * 100,
+            customer_email=data_obj.get("customer_email"),
+        )
+    else:
+        sub = state.get_subscription_state()
 
     return {
         "received": True,
         "event_type": event_type,
-        "active_plan_id": _org_subscription_state["active_plan_id"],
-        "status": _org_subscription_state["status"],
+        "active_plan_id": sub["active_plan_id"],
+        "status": sub["status"],
+        "persisted_to_db": sub.get("persisted_to_db", False),
     }

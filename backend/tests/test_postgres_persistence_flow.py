@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.main import app
-from app.models import Base, CostRecord, ImportBatch
+from app.models import Base, BillingPaymentEvent, BillingSubscription, CostRecord, ImportBatch, User
+from app.models.enums import UserRole
 from app.services.cost_persistence import CostPersistenceService, DuplicateImportError
 from app.services.platform_state import PlatformStateService
 
@@ -122,3 +123,56 @@ def test_upload_endpoint_reports_duplicate_and_graceful_fallback(monkeypatch):
         files={"file": ("dup.csv", io.BytesIO(csv_bytes), "text/csv")},
     )
     assert res.status_code == 409
+
+
+def test_users_and_billing_subscription_survive_restart(tmp_path):
+    db_file = tmp_path / "marginops_users_billing_restart.db"
+    engine = _sqlite_engine(db_file)
+    test_org_id = uuid.UUID("b1111111-2222-3333-4444-555555555555")
+    try:
+        state1 = PlatformStateService(organization_id=test_org_id)
+        with Session(engine) as session:
+            assert state1.sync_with_db_sync(session) is True
+
+            state1.register_user_sync_db(
+                session=session,
+                email="cfo.persist@marginops.io",
+                password="SecureFinOpsUser2026!",
+                full_name="Priya Nair",
+                role=UserRole.FINOPS_ADMIN,
+            )
+            sub_after = state1.update_subscription_sync_db(
+                session=session,
+                plan_id="growth",
+                status="active",
+                session_id="cs_live_persist_growth_01",
+                amount_cents=49900,
+                customer_email="cfo.persist@marginops.io",
+            )
+            assert sub_after["active_plan_id"] == "growth"
+            assert sub_after["persisted_to_db"] is True
+            session.commit()
+
+            assert session.query(User).filter(User.email == "cfo.persist@marginops.io").count() == 1
+            assert session.query(BillingSubscription).count() == 1
+            assert session.query(BillingPaymentEvent).count() == 1
+
+        # Simulate restart with fresh state instance
+        state2 = PlatformStateService(organization_id=test_org_id)
+        assert state2.get_user_by_email("cfo.persist@marginops.io") is None
+        assert state2.get_subscription_state()["active_plan_id"] == "enterprise"
+
+        with Session(engine) as session2:
+            assert state2.sync_with_db_sync(session2) is True
+
+        restored_user = state2.get_user_by_email("cfo.persist@marginops.io")
+        assert restored_user is not None
+        assert restored_user["full_name"] == "Priya Nair"
+        assert restored_user["role"] == UserRole.FINOPS_ADMIN
+
+        restored_sub = state2.get_subscription_state()
+        assert restored_sub["active_plan_id"] == "growth"
+        assert restored_sub["last_payment_session_id"] == "cs_live_persist_growth_01"
+        assert restored_sub["persisted_to_db"] is True
+    finally:
+        engine.dispose()

@@ -20,10 +20,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import resolve_data_dir
 from app.core.database import AsyncSessionLocal
+from app.models.billing_subscription import BillingPaymentEvent, BillingSubscription
 from app.models.cost_record import CostRecord
 from app.models.enums import UnitMetricType, UserRole
 from app.models.organization import Organization
 from app.models.product_feature import ProductFeature
+from app.models.user import User
 from app.core.security import hash_password
 from app.schemas.auth import UserProfileResponse
 from app.schemas.telemetry import TelemetryEvent, TelemetryEventType, TelemetryStatus, TokenUsage
@@ -85,6 +87,14 @@ class PlatformStateService:
         self._features: List[Dict[str, Any]] = []
         self._users: Dict[str, Dict[str, Any]] = {}
         self._users_by_id: Dict[str, Dict[str, Any]] = {}
+        self._subscription: Dict[str, Any] = {
+            "active_plan_id": "enterprise",
+            "status": "active",
+            "last_payment_session_id": "cs_seed_enterprise_2026",
+            "customer_email": "admin@acme.com",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "persisted_to_db": False,
+        }
         self._persisted_to_db: bool = False
 
         self._initialize_state()
@@ -528,6 +538,63 @@ class PlatformStateService:
         ]
         return new_org, new_features
 
+    @staticmethod
+    def _user_dict_from_orm(user_row: User) -> Dict[str, Any]:
+        return {
+            "id": user_row.id,
+            "email": user_row.email.lower().strip(),
+            "hashed_password": user_row.hashed_password,
+            "full_name": user_row.full_name,
+            "role": user_row.role,
+            "organization_id": user_row.organization_id,
+            "is_active": bool(user_row.is_active),
+            "created_at": user_row.created_at or datetime.now(timezone.utc),
+        }
+
+    def _build_missing_user_entities(self, existing_emails: set[str]) -> List[User]:
+        return [
+            User(
+                id=u["id"],
+                organization_id=u["organization_id"],
+                email=u["email"],
+                hashed_password=u["hashed_password"],
+                full_name=u["full_name"],
+                role=u["role"],
+                is_active=u["is_active"],
+            )
+            for u in self._users.values()
+            if u["email"] not in existing_emails
+        ]
+
+    def _hydrate_users_from_orm(self, db_users: Sequence[User]) -> None:
+        for row in db_users:
+            user_dict = self._user_dict_from_orm(row)
+            previous = self._users.get(user_dict["email"])
+            if previous is not None and str(previous["id"]) != str(user_dict["id"]):
+                self._users_by_id.pop(str(previous["id"]), None)
+            self._users[user_dict["email"]] = user_dict
+            self._users_by_id[str(user_dict["id"])] = user_dict
+
+    def _build_default_subscription_entity(self) -> BillingSubscription:
+        return BillingSubscription(
+            organization_id=self.organization_id,
+            active_plan_id=self._subscription["active_plan_id"],
+            status=self._subscription["status"],
+            last_payment_session_id=self._subscription["last_payment_session_id"],
+            customer_email=self._subscription.get("customer_email"),
+        )
+
+    def _hydrate_subscription_from_orm(self, sub_row: BillingSubscription) -> None:
+        updated_at = sub_row.updated_at or datetime.now(timezone.utc)
+        self._subscription = {
+            "active_plan_id": sub_row.active_plan_id,
+            "status": sub_row.status,
+            "last_payment_session_id": sub_row.last_payment_session_id,
+            "customer_email": sub_row.customer_email,
+            "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else str(updated_at),
+            "persisted_to_db": True,
+        }
+
     def _hydrate_from_orm_records(self, db_records: Sequence[CostRecord]) -> None:
         """Rebuilds in-memory billing state and analytical engines from persisted CostRecord rows."""
         slug_by_id = self._feature_slug_by_id()
@@ -641,11 +708,11 @@ class PlatformStateService:
                 .order_by(CostRecord.billing_date.asc(), CostRecord.created_at.asc(), CostRecord.id.asc())
             )
             db_records = list(rec_res.scalars().all())
+            records_hydrated = False
             if db_records:
                 self._hydrate_from_orm_records(db_records)
-                return True
-
-            if self._ingestion_report and self._ingestion_report.records:
+                records_hydrated = True
+            elif self._ingestion_report and self._ingestion_report.records:
                 persistence = CostPersistenceService()
                 await persistence.persist_ingestion_report(
                     session=session,
@@ -656,9 +723,35 @@ class PlatformStateService:
                     product_feature_map=self._feature_id_by_slug(),
                 )
                 self._persisted_to_db = True
-                return True
+                records_hydrated = True
 
-            return False
+            # Sync & hydrate corporate users
+            user_res = await session.execute(select(User))
+            all_db_users = list(user_res.scalars().all())
+            existing_emails = {u.email.lower().strip() for u in all_db_users}
+            org_users = [u for u in all_db_users if u.organization_id == self.organization_id]
+            self._hydrate_users_from_orm(org_users)
+            new_users = self._build_missing_user_entities(existing_emails)
+            if new_users:
+                session.add_all(new_users)
+                await session.flush()
+
+            # Sync & hydrate organization billing subscription
+            sub_res = await session.execute(
+                select(BillingSubscription).where(
+                    BillingSubscription.organization_id == self.organization_id
+                )
+            )
+            existing_sub = sub_res.scalar_one_or_none()
+            if existing_sub is not None:
+                self._hydrate_subscription_from_orm(existing_sub)
+            else:
+                new_sub = self._build_default_subscription_entity()
+                session.add(new_sub)
+                await session.flush()
+                self._hydrate_subscription_from_orm(new_sub)
+
+            return records_hydrated
 
         if session.in_transaction():
             return await _run()
@@ -695,11 +788,11 @@ class PlatformStateService:
                     .order_by(CostRecord.billing_date.asc(), CostRecord.created_at.asc(), CostRecord.id.asc())
                 ).scalars().all()
             )
+            records_hydrated = False
             if db_records:
                 self._hydrate_from_orm_records(db_records)
-                return True
-
-            if self._ingestion_report and self._ingestion_report.records:
+                records_hydrated = True
+            elif self._ingestion_report and self._ingestion_report.records:
                 persistence = CostPersistenceService()
                 persistence.persist_ingestion_report_sync(
                     session=session,
@@ -710,9 +803,33 @@ class PlatformStateService:
                     product_feature_map=self._feature_id_by_slug(),
                 )
                 self._persisted_to_db = True
-                return True
+                records_hydrated = True
 
-            return False
+            # Sync & hydrate corporate users
+            all_db_users = list(session.execute(select(User)).scalars().all())
+            existing_emails = {u.email.lower().strip() for u in all_db_users}
+            org_users = [u for u in all_db_users if u.organization_id == self.organization_id]
+            self._hydrate_users_from_orm(org_users)
+            new_users = self._build_missing_user_entities(existing_emails)
+            if new_users:
+                session.add_all(new_users)
+                session.flush()
+
+            # Sync & hydrate organization billing subscription
+            existing_sub = session.execute(
+                select(BillingSubscription).where(
+                    BillingSubscription.organization_id == self.organization_id
+                )
+            ).scalar_one_or_none()
+            if existing_sub is not None:
+                self._hydrate_subscription_from_orm(existing_sub)
+            else:
+                new_sub = self._build_default_subscription_entity()
+                session.add(new_sub)
+                session.flush()
+                self._hydrate_subscription_from_orm(new_sub)
+
+            return records_hydrated
 
         if session.in_transaction():
             return _run()
@@ -861,7 +978,7 @@ class PlatformStateService:
         """Seeds default corporate identities for multi-tenant RBAC demonstration."""
         default_users = [
             {
-                "id": uuid.UUID("99999999-1111-2222-3333-444444444441"),
+                "id": uuid.UUID("c9999999-1111-2222-3333-4444444444a1"),
                 "email": "admin@acme.com",
                 "full_name": "Naga Rishita",
                 "password": "FinOpsAdmin2026!",
@@ -871,7 +988,7 @@ class PlatformStateService:
                 "created_at": datetime.now(timezone.utc),
             },
             {
-                "id": uuid.UUID("99999999-1111-2222-3333-444444444442"),
+                "id": uuid.UUID("c9999999-1111-2222-3333-4444444444a2"),
                 "email": "engineer@acme.com",
                 "full_name": "Alex Rivers",
                 "password": "FinOpsEngineer2026!",
@@ -881,7 +998,7 @@ class PlatformStateService:
                 "created_at": datetime.now(timezone.utc),
             },
             {
-                "id": uuid.UUID("99999999-1111-2222-3333-444444444443"),
+                "id": uuid.UUID("c9999999-1111-2222-3333-4444444444a3"),
                 "email": "viewer@acme.com",
                 "full_name": "Morgan Vance",
                 "password": "FinanceViewer2026!",
@@ -924,7 +1041,7 @@ class PlatformStateService:
         role: UserRole = UserRole.FINANCE_VIEWER,
         organization_id: Optional[uuid.UUID] = None,
     ) -> Dict[str, Any]:
-        """Registers a new user with bcrypt password hashing."""
+        """Registers a new user in memory with bcrypt password hashing."""
         new_id = uuid.uuid4()
         user_record = {
             "id": new_id,
@@ -939,3 +1056,360 @@ class PlatformStateService:
         self._users[user_record["email"]] = user_record
         self._users_by_id[str(new_id)] = user_record
         return user_record
+
+    @staticmethod
+    def _build_user_orm(user_record: Dict[str, Any]) -> User:
+        return User(
+            id=user_record["id"],
+            organization_id=user_record["organization_id"],
+            email=user_record["email"],
+            hashed_password=user_record["hashed_password"],
+            full_name=user_record["full_name"],
+            role=user_record["role"],
+            is_active=user_record["is_active"],
+        )
+
+    async def get_user_by_email_persistent(self, email: str) -> Optional[Dict[str, Any]]:
+        """Looks up a user in runtime cache first, then falls back to PostgreSQL."""
+        clean_email = email.lower().strip()
+        cached = self._users.get(clean_email)
+        if cached is not None:
+            return cached
+        try:
+            async with AsyncSessionLocal() as session:
+                res = await asyncio.wait_for(
+                    session.execute(select(User).where(User.email == clean_email)),
+                    timeout=3.0,
+                )
+                row = res.scalar_one_or_none()
+                if row is not None:
+                    user_dict = self._user_dict_from_orm(row)
+                    self._users[clean_email] = user_dict
+                    self._users_by_id[str(user_dict["id"])] = user_dict
+                    return user_dict
+        except Exception as exc:
+            logger.debug("PostgreSQL user lookup skipped: %s", exc)
+        return None
+
+    async def register_user_persistent(
+        self,
+        email: str,
+        password: str,
+        full_name: str,
+        role: UserRole = UserRole.FINANCE_VIEWER,
+        organization_id: Optional[uuid.UUID] = None,
+        session: Optional[AsyncSession] = None,
+    ) -> Dict[str, Any]:
+        """Registers a user and persists the record to PostgreSQL when available."""
+        user_record = self.register_user(
+            email=email,
+            password=password,
+            full_name=full_name,
+            role=role,
+            organization_id=organization_id,
+        )
+
+        async def _persist(db_session: AsyncSession) -> None:
+            existing_org = await db_session.execute(
+                select(Organization).where(Organization.id == user_record["organization_id"])
+            )
+            if existing_org.scalar_one_or_none() is None:
+                db_session.add(
+                    Organization(
+                        id=self.organization_id,
+                        name=self.organization_name,
+                        slug="acme-cloud-ai",
+                        currency="USD",
+                        is_active=True,
+                    )
+                )
+                await db_session.flush()
+            existing_user = await db_session.execute(
+                select(User).where(User.email == user_record["email"])
+            )
+            if existing_user.scalar_one_or_none() is None:
+                db_session.add(self._build_user_orm(user_record))
+
+        try:
+            if session is not None:
+                await _persist(session)
+            else:
+                async with AsyncSessionLocal() as db_session:
+                    async with db_session.begin():
+                        await asyncio.wait_for(_persist(db_session), timeout=4.0)
+        except Exception as exc:
+            logger.warning("PostgreSQL user registration persistence skipped; kept in memory: %s", exc)
+
+        return user_record
+
+    def register_user_sync_db(
+        self,
+        session: Session,
+        email: str,
+        password: str,
+        full_name: str,
+        role: UserRole = UserRole.FINANCE_VIEWER,
+        organization_id: Optional[uuid.UUID] = None,
+    ) -> Dict[str, Any]:
+        """Registers and synchronously persists a user for SQLAlchemy Session harnesses."""
+        user_record = self.register_user(
+            email=email,
+            password=password,
+            full_name=full_name,
+            role=role,
+            organization_id=organization_id,
+        )
+        session.add(self._build_user_orm(user_record))
+        session.flush()
+        return user_record
+
+    def get_subscription_state(self) -> Dict[str, Any]:
+        """Returns current SaaS billing subscription metadata."""
+        return dict(self._subscription)
+
+    def _apply_subscription_state(
+        self,
+        plan_id: str,
+        status: str,
+        session_id: str,
+        customer_email: Optional[str] = None,
+        persisted_to_db: bool = False,
+    ) -> Dict[str, Any]:
+        self._subscription = {
+            "active_plan_id": plan_id,
+            "status": status,
+            "last_payment_session_id": session_id,
+            "customer_email": customer_email or self._subscription.get("customer_email"),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "persisted_to_db": persisted_to_db,
+        }
+        return dict(self._subscription)
+
+    def _upsert_subscription_orm_sync(
+        self,
+        session: Session,
+        plan_id: str,
+        status: str,
+        session_id: str,
+        amount_cents: int = 0,
+        customer_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        sub_row = session.execute(
+            select(BillingSubscription).where(
+                BillingSubscription.organization_id == self.organization_id
+            )
+        ).scalar_one_or_none()
+        if sub_row is None:
+            sub_row = BillingSubscription(
+                organization_id=self.organization_id,
+                active_plan_id=plan_id,
+                status=status,
+                last_payment_session_id=session_id,
+                customer_email=customer_email or self._subscription.get("customer_email"),
+            )
+            session.add(sub_row)
+            session.flush()
+        else:
+            sub_row.active_plan_id = plan_id
+            sub_row.status = status
+            sub_row.last_payment_session_id = session_id
+            if customer_email:
+                sub_row.customer_email = customer_email
+            session.flush()
+
+        session.add(
+            BillingPaymentEvent(
+                organization_id=self.organization_id,
+                subscription_id=sub_row.id,
+                event_type="checkout.session.completed",
+                plan_id=plan_id,
+                session_id=session_id,
+                amount_cents=amount_cents,
+                status=status,
+                customer_email=sub_row.customer_email,
+            )
+        )
+        session.flush()
+        return self._apply_subscription_state(
+            plan_id=plan_id,
+            status=status,
+            session_id=session_id,
+            customer_email=sub_row.customer_email,
+            persisted_to_db=True,
+        )
+
+    async def _upsert_subscription_orm_async(
+        self,
+        session: AsyncSession,
+        plan_id: str,
+        status: str,
+        session_id: str,
+        amount_cents: int = 0,
+        customer_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        org_res = await session.execute(
+            select(Organization).where(Organization.id == self.organization_id)
+        )
+        if org_res.scalar_one_or_none() is None:
+            session.add(
+                Organization(
+                    id=self.organization_id,
+                    name=self.organization_name,
+                    slug="acme-cloud-ai",
+                    currency="USD",
+                    is_active=True,
+                )
+            )
+            await session.flush()
+
+        sub_res = await session.execute(
+            select(BillingSubscription).where(
+                BillingSubscription.organization_id == self.organization_id
+            )
+        )
+        sub_row = sub_res.scalar_one_or_none()
+        if sub_row is None:
+            sub_row = BillingSubscription(
+                organization_id=self.organization_id,
+                active_plan_id=plan_id,
+                status=status,
+                last_payment_session_id=session_id,
+                customer_email=customer_email or self._subscription.get("customer_email"),
+            )
+            session.add(sub_row)
+            await session.flush()
+        else:
+            sub_row.active_plan_id = plan_id
+            sub_row.status = status
+            sub_row.last_payment_session_id = session_id
+            if customer_email:
+                sub_row.customer_email = customer_email
+            await session.flush()
+
+        session.add(
+            BillingPaymentEvent(
+                organization_id=self.organization_id,
+                subscription_id=sub_row.id,
+                event_type="checkout.session.completed",
+                plan_id=plan_id,
+                session_id=session_id,
+                amount_cents=amount_cents,
+                status=status,
+                customer_email=sub_row.customer_email,
+            )
+        )
+        await session.flush()
+        return self._apply_subscription_state(
+            plan_id=plan_id,
+            status=status,
+            session_id=session_id,
+            customer_email=sub_row.customer_email,
+            persisted_to_db=True,
+        )
+
+    async def record_checkout_session(
+        self,
+        session_id: str,
+        plan_id: str,
+        amount_cents: int,
+        customer_email: str,
+        session: Optional[AsyncSession] = None,
+    ) -> bool:
+        """Persists an initialized Stripe-compatible checkout session audit event."""
+        async def _persist(db_session: AsyncSession) -> None:
+            org_res = await db_session.execute(
+                select(Organization).where(Organization.id == self.organization_id)
+            )
+            if org_res.scalar_one_or_none() is None:
+                db_session.add(
+                    Organization(
+                        id=self.organization_id,
+                        name=self.organization_name,
+                        slug="acme-cloud-ai",
+                        currency="USD",
+                        is_active=True,
+                    )
+                )
+                await db_session.flush()
+            sub_res = await db_session.execute(
+                select(BillingSubscription.id).where(
+                    BillingSubscription.organization_id == self.organization_id
+                )
+            )
+            sub_id = sub_res.scalar_one_or_none()
+            db_session.add(
+                BillingPaymentEvent(
+                    organization_id=self.organization_id,
+                    subscription_id=sub_id,
+                    event_type="checkout.session.created",
+                    plan_id=plan_id,
+                    session_id=session_id,
+                    amount_cents=amount_cents,
+                    status="open",
+                    customer_email=customer_email,
+                )
+            )
+
+        try:
+            if session is not None:
+                await _persist(session)
+            else:
+                async with AsyncSessionLocal() as db_session:
+                    async with db_session.begin():
+                        await asyncio.wait_for(_persist(db_session), timeout=4.0)
+            return True
+        except Exception as exc:
+            logger.debug("PostgreSQL checkout event audit skipped: %s", exc)
+            return False
+
+    async def update_subscription_persistent(
+        self,
+        plan_id: str,
+        status: str,
+        session_id: str,
+        amount_cents: int = 0,
+        customer_email: Optional[str] = None,
+        session: Optional[AsyncSession] = None,
+    ) -> Dict[str, Any]:
+        """Updates organization subscription tier in memory and persists via ACID transaction."""
+        try:
+            if session is not None:
+                return await self._upsert_subscription_orm_async(
+                    session, plan_id, status, session_id, amount_cents, customer_email
+                )
+            async with AsyncSessionLocal() as db_session:
+                async with db_session.begin():
+                    return await asyncio.wait_for(
+                        self._upsert_subscription_orm_async(
+                            db_session, plan_id, status, session_id, amount_cents, customer_email
+                        ),
+                        timeout=4.0,
+                    )
+        except Exception as exc:
+            logger.warning("PostgreSQL subscription persistence skipped; applying in memory: %s", exc)
+            return self._apply_subscription_state(
+                plan_id=plan_id,
+                status=status,
+                session_id=session_id,
+                customer_email=customer_email,
+                persisted_to_db=False,
+            )
+
+    def update_subscription_sync_db(
+        self,
+        session: Session,
+        plan_id: str,
+        status: str,
+        session_id: str,
+        amount_cents: int = 0,
+        customer_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Synchronous counterpart for SQLAlchemy Session persistence tests."""
+        return self._upsert_subscription_orm_sync(
+            session=session,
+            plan_id=plan_id,
+            status=status,
+            session_id=session_id,
+            amount_cents=amount_cents,
+            customer_email=customer_email,
+        )

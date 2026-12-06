@@ -21,7 +21,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: '["https://marginops-six.vercel.app","https://marginops-cloud.onrender.com","https://marginops.vercel.app","http://localhost:5173"]'
+        value: '["https://marginops-ai.vercel.app","https://marginops-six.vercel.app","https://marginops-cloud.onrender.com","https://marginops.vercel.app","http://localhost:5173"]'
 
   - type: web
     name: marginops-cloud
