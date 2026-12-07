@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   fetchInvestigations,
@@ -20,6 +20,7 @@ import {
   Send,
   Sparkles,
   AlertTriangle,
+  Square,
 } from 'lucide-react';
 
 export const InvestigatorPage: React.FC = () => {
@@ -37,8 +38,16 @@ export const InvestigatorPage: React.FC = () => {
   const [copilotCitations, setCopilotCitations] = useState<RAGCitation[]>([]);
   const [copilotTools, setCopilotTools] = useState<string[]>([]);
   const [copilotAudit, setCopilotAudit] = useState<TokenUsageAudit | null>(null);
+  const [copilotProvider, setCopilotProvider] = useState<{ provider: string; stream_mode: string } | null>(null);
   const [copilotError, setCopilotError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
+
+  const quickPrompts = [
+    'Why did AmazonBedrock inference cost spike and what FinOps standard applies?',
+    'How should we optimize S3 lifecycle tiers to eliminate telemetry storage waste?',
+    'Detect idle RDS read replicas and recommend Aurora Serverless scaling thresholds.',
+  ];
 
   const { data: investigations, isLoading } = useQuery({
     queryKey: ['investigations-list'],
@@ -103,9 +112,17 @@ export const InvestigatorPage: React.FC = () => {
     });
   };
 
+  const handleStopStream = () => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+  };
+
   const handleStreamCopilot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (copilotQuery.trim().length < 2 || isStreaming) return;
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
 
     setIsStreaming(true);
     setCopilotError(null);
@@ -113,23 +130,36 @@ export const InvestigatorPage: React.FC = () => {
     setCopilotCitations([]);
     setCopilotTools([]);
     setCopilotAudit(null);
+    setCopilotProvider(null);
     setCopilotPhase('Initializing RAG & Telemetry Stream...');
 
     try {
-      await streamCopilotQuery(copilotQuery.trim(), {
-        onPhase: (msg) => setCopilotPhase(msg),
-        onTools: (tools) => setCopilotTools(tools),
-        onCitations: (cites) => setCopilotCitations(cites),
-        onToken: (tok) => setCopilotStreamText((prev) => prev + tok),
-        onAudit: (audit) => {
-          setCopilotAudit(audit);
-          setCopilotPhase('Stream Completed');
+      await streamCopilotQuery(
+        copilotQuery.trim(),
+        {
+          onPhase: (msg) => setCopilotPhase(msg),
+          onProvider: (info) => setCopilotProvider(info),
+          onTools: (tools) => setCopilotTools(tools),
+          onCitations: (cites) => setCopilotCitations(cites),
+          onToken: (tok) => setCopilotStreamText((prev) => prev + tok),
+          onAudit: (audit) => {
+            setCopilotAudit(audit);
+            setCopilotPhase('Stream Completed');
+          },
         },
-      });
+        controller.signal
+      );
     } catch (err: any) {
-      setCopilotError(err?.message || 'Copilot streaming query failed.');
-      setCopilotPhase('');
+      if (err?.name === 'AbortError') {
+        setCopilotPhase('Stream stopped by operator');
+      } else {
+        setCopilotError(err?.message || 'Copilot streaming query failed.');
+        setCopilotPhase('');
+      }
     } finally {
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+      }
       setIsStreaming(false);
     }
   };
@@ -196,7 +226,31 @@ export const InvestigatorPage: React.FC = () => {
             <Send className="h-3.5 w-3.5" />
             {isStreaming ? 'Streaming Tokens...' : 'Analyze Stream'}
           </button>
+          {isStreaming && (
+            <button
+              type="button"
+              onClick={handleStopStream}
+              className="px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition shrink-0"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              Stop
+            </button>
+          )}
         </form>
+
+        <div className="flex flex-wrap gap-2">
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={isStreaming}
+              onClick={() => setCopilotQuery(prompt)}
+              className="px-2.5 py-1 rounded-md bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200 transition disabled:opacity-40 text-left"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
 
         {copilotError && (
           <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
@@ -207,11 +261,23 @@ export const InvestigatorPage: React.FC = () => {
 
         {(copilotPhase || copilotStreamText) && (
           <div className="p-4 rounded-lg bg-zinc-900/60 border border-zinc-800 space-y-3 text-xs">
-            {copilotPhase && (
-              <div className="text-[11px] font-mono text-zinc-400">{copilotPhase}</div>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {copilotPhase && (
+                <div className="text-[11px] font-mono text-zinc-400">{copilotPhase}</div>
+              )}
+              {copilotProvider && (
+                <span className="px-2 py-0.5 rounded bg-zinc-800 border border-zinc-700/60 font-mono text-[10px] text-zinc-300">
+                  {copilotProvider.provider} • {copilotProvider.stream_mode}
+                </span>
+              )}
+            </div>
             {copilotStreamText && (
-              <p className="text-zinc-200 leading-relaxed">{copilotStreamText}</p>
+              <p className="text-zinc-200 leading-relaxed">
+                {copilotStreamText}
+                {isStreaming && (
+                  <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-emerald-400 animate-pulse" />
+                )}
+              </p>
             )}
             {(copilotCitations.length > 0 || copilotTools.length > 0) && (
               <div className="pt-2 border-t border-zinc-800 flex flex-wrap gap-2">

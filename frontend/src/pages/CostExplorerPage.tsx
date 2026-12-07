@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   fetchCostAttribution,
   fetchCostExplorer,
+  fetchLedgerAnalytics,
   uploadBillingFile,
   downloadAuditExport,
 } from '@/services/api';
@@ -19,6 +20,7 @@ import {
   FileText,
   AlertCircle,
   FileSpreadsheet,
+  GitMerge,
 } from 'lucide-react';
 
 export const CostExplorerPage: React.FC = () => {
@@ -37,6 +39,12 @@ export const CostExplorerPage: React.FC = () => {
   const { data: attribution } = useQuery({
     queryKey: ['cost-attribution'],
     queryFn: fetchCostAttribution,
+  });
+
+  // Fetch multi-table relational JOIN analytics
+  const { data: ledgerAnalytics } = useQuery({
+    queryKey: ['ledger-analytics'],
+    queryFn: fetchLedgerAnalytics,
   });
 
   // Fetch paginated explorer records
@@ -58,6 +66,7 @@ export const CostExplorerPage: React.FC = () => {
       setUploadResult(data);
       queryClient.invalidateQueries({ queryKey: ['cost-attribution'] });
       queryClient.invalidateQueries({ queryKey: ['cost-explorer'] });
+      queryClient.invalidateQueries({ queryKey: ['ledger-analytics'] });
       queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
       queryClient.invalidateQueries({ queryKey: ['anomalies-active'] });
     },
@@ -188,7 +197,12 @@ export const CostExplorerPage: React.FC = () => {
             {uploadMutation.isError && (
               <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300 flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>Upload failed: {(uploadMutation.error as Error)?.message || 'Invalid format'}</span>
+                <span>
+                  Upload failed:{' '}
+                  {(uploadMutation.error as any)?.response?.data?.detail ||
+                    (uploadMutation.error as Error)?.message ||
+                    'Invalid format'}
+                </span>
               </div>
             )}
 
@@ -470,6 +484,60 @@ export const CostExplorerPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Relational SQL JOIN Feature-Service Breakdown */}
+      {ledgerAnalytics && ledgerAnalytics.rows.length > 0 && (
+        <div className="rounded-xl border border-zinc-800/80 bg-[#0d0e15] overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                <GitMerge className="h-3.5 w-3.5 text-zinc-400" />
+                Feature &amp; Service Spend Rollup ({ledgerAnalytics.rows_count} grouped paths)
+              </h2>
+              <p className="text-[11px] text-zinc-400 mt-0.5 font-mono">
+                {ledgerAnalytics.join_strategy}
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono border self-start sm:self-auto ${
+                ledgerAnalytics.execution_source === 'postgresql_sql_join'
+                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                  : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+              }`}
+            >
+              {ledgerAnalytics.execution_source === 'postgresql_sql_join'
+                ? 'PostgreSQL SQL JOIN'
+                : 'In-Memory Rollup'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-zinc-300">
+              <thead className="bg-[#12141e] border-b border-zinc-800/80 text-zinc-400 uppercase tracking-wider font-medium text-[11px]">
+                <tr>
+                  <th className="px-4 py-2.5">Product Feature</th>
+                  <th className="px-4 py-2.5">Tier</th>
+                  <th className="px-4 py-2.5">Cloud Service</th>
+                  <th className="px-4 py-2.5 text-right">Records</th>
+                  <th className="px-4 py-2.5 text-right">Total Spend (USD)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/50 font-mono">
+                {ledgerAnalytics.rows.slice(0, 8).map((row) => (
+                  <tr key={`${row.feature_name}-${row.service_id}`} className="hover:bg-zinc-900/50 transition">
+                    <td className="px-4 py-2.5 font-sans text-zinc-200">{row.feature_name}</td>
+                    <td className="px-4 py-2.5 text-[11px] uppercase text-zinc-400">{row.tier}</td>
+                    <td className="px-4 py-2.5 text-zinc-300">{row.service_id}</td>
+                    <td className="px-4 py-2.5 text-right text-zinc-400">{row.record_count}</td>
+                    <td className="px-4 py-2.5 text-right text-zinc-100 font-medium">
+                      ${row.total_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

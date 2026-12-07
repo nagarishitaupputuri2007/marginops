@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, KeyRound, AlertCircle, LogOut } from 'lucide-react';
-import { loginWithOAuth, loginWithPassword, setStoredToken } from '@/services/api';
+import { X, ShieldCheck, KeyRound, AlertCircle, LogOut, UserPlus } from 'lucide-react';
+import {
+  loginWithOAuth,
+  loginWithPassword,
+  registerUserAccount,
+  setStoredToken,
+} from '@/services/api';
 import type { UserProfile } from '@/types/api';
 
 interface AuthModalProps {
@@ -37,6 +42,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   currentUser,
   onAuthenticated,
 }) => {
+  const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<'FINANCE_VIEWER' | 'FINOPS_ENGINEER' | 'FINOPS_ADMIN'>('FINOPS_ENGINEER');
   const [email, setEmail] = useState('admin@acme.com');
   const [password, setPassword] = useState('FinOpsAdmin2026!');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -45,6 +53,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!isOpen) return null;
 
   const validateForm = (): string | null => {
+    if (mode === 'register' && fullName.trim().length < 2) {
+      return 'Enter your full name (at least 2 characters).';
+    }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       return 'Enter a valid corporate email address.';
     }
@@ -54,7 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return null;
   };
 
-  const handlePasswordLogin = async (e: React.FormEvent) => {
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validationError = validateForm();
     if (validationError) {
@@ -65,6 +76,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg(null);
     setSubmitting(true);
     try {
+      if (mode === 'register') {
+        await registerUserAccount({
+          email: email.trim(),
+          password,
+          full_name: fullName.trim(),
+          role,
+        });
+      }
       const res = await loginWithPassword(email.trim(), password);
       onAuthenticated(res.user);
       onClose();
@@ -140,7 +159,68 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
-          <form onSubmit={handlePasswordLogin} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-1 bg-[#12141e] p-1 rounded-lg border border-zinc-800 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setErrorMsg(null);
+              }}
+              className={`py-1.5 rounded-md font-medium transition ${
+                mode === 'signin'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setEmail('');
+                setPassword('');
+                setErrorMsg(null);
+              }}
+              className={`py-1.5 rounded-md font-medium transition ${
+                mode === 'register'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+            {mode === 'register' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-400 mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-zinc-600"
+                    placeholder="Priya Nair"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-400 mb-1">RBAC Role</label>
+                  <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-zinc-600"
+                  >
+                    <option value="FINOPS_ENGINEER">FinOps Engineer</option>
+                    <option value="FINANCE_VIEWER">Finance Viewer</option>
+                    <option value="FINOPS_ADMIN">FinOps Admin</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-medium text-zinc-400 mb-1">
                 Corporate Email
@@ -150,7 +230,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[#12141e] border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-zinc-600 font-mono"
-                placeholder="admin@acme.com"
+                placeholder="name@company.com"
                 required
               />
             </div>
@@ -172,8 +252,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               disabled={submitting}
               className="w-full py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50"
             >
-              <KeyRound className="h-3.5 w-3.5" />
-              {submitting ? 'Verifying JWT Credentials...' : 'Sign In with JWT & bcrypt'}
+              {mode === 'register' ? <UserPlus className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
+              {submitting
+                ? mode === 'register'
+                  ? 'Provisioning PostgreSQL Identity...'
+                  : 'Verifying JWT Credentials...'
+                : mode === 'register'
+                ? 'Register & Issue JWT Session'
+                : 'Sign In with JWT & bcrypt'}
             </button>
           </form>
 

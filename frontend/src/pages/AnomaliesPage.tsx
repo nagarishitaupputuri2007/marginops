@@ -1,16 +1,50 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { fetchAnomalies, fetchBenchmark, fetchSpendForecast } from '@/services/api';
+import {
+  dispatchSlackAnomalyAlert,
+  fetchAnomalies,
+  fetchBenchmark,
+  fetchSpendForecast,
+} from '@/services/api';
 import {
   ShieldAlert,
   CheckCircle2,
   ArrowRight,
   Target,
+  BellRing,
 } from 'lucide-react';
 
 export const AnomaliesPage: React.FC = () => {
   const [severityFilter, setSeverityFilter] = useState<string>('');
+  const [slackStatusById, setSlackStatusById] = useState<Record<string, string>>({});
+
+  const slackAlertMutation = useMutation({
+    mutationFn: async (anom: {
+      id: string;
+      title: string;
+      severity: string;
+      service_id: string;
+      cost_impact: number;
+    }) => {
+      const res = await dispatchSlackAnomalyAlert({
+        title: anom.title,
+        severity: anom.severity,
+        service_id: anom.service_id,
+        cost_impact_usd: Number(anom.cost_impact),
+      });
+      return { id: anom.id, res };
+    },
+    onSuccess: ({ id, res }) => {
+      setSlackStatusById((prev) => ({
+        ...prev,
+        [id]:
+          res.mode === 'live_webhook'
+            ? 'Slack webhook delivered'
+            : 'Slack Block Kit preview verified (dry run)',
+      }));
+    },
+  });
 
   const { data: anomaliesSummary, isLoading: anomaliesLoading } = useQuery({
     queryKey: ['anomalies-active'],
@@ -307,20 +341,47 @@ export const AnomaliesPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-800/70 flex items-center justify-between text-xs">
-                  <div className="font-mono">
-                    <span className="text-zinc-400">Impact: </span>
-                    <span className="font-semibold text-rose-400">
-                      +${Number(anom.cost_impact).toFixed(2)}
-                    </span>
-                  </div>
+                <div className="pt-3 border-t border-zinc-800/70 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-mono">
+                      <span className="text-zinc-400">Impact: </span>
+                      <span className="font-semibold text-rose-400">
+                        +${Number(anom.cost_impact).toFixed(2)}
+                      </span>
+                    </div>
 
-                  <Link
-                    to="/investigator"
-                    className="text-xs font-medium text-zinc-300 hover:text-white flex items-center gap-1 transition"
-                  >
-                    Investigate in AI Studio <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
-                  </Link>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={slackAlertMutation.isPending}
+                        onClick={() =>
+                          slackAlertMutation.mutate({
+                            id: anom.id,
+                            title: anom.title,
+                            severity: anom.severity,
+                            service_id: anom.service_id,
+                            cost_impact: Number(anom.cost_impact),
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                      >
+                        <BellRing className="h-3 w-3 text-zinc-400" />
+                        Notify Slack
+                      </button>
+
+                      <Link
+                        to="/investigator"
+                        className="text-xs font-medium text-zinc-300 hover:text-white flex items-center gap-1 transition"
+                      >
+                        Investigate <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
+                      </Link>
+                    </div>
+                  </div>
+                  {slackStatusById[anom.id] && (
+                    <div className="text-[11px] font-mono text-emerald-400">
+                      {slackStatusById[anom.id]}
+                    </div>
+                  )}
                 </div>
               </div>
             ))

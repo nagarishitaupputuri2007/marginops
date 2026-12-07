@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   CreditCard,
   Activity,
+  Zap,
+  RefreshCw,
 } from 'lucide-react';
 import {
   fetchScheduledJobs,
@@ -21,6 +23,8 @@ import {
   fetchBillingPlans,
   fetchSubscription,
   createBillingCheckout,
+  fetchCacheStats,
+  invalidateCostsCache,
 } from '@/services/api';
 
 export const OperationsPage: React.FC = () => {
@@ -53,6 +57,20 @@ export const OperationsPage: React.FC = () => {
   const { data: subscription } = useQuery({
     queryKey: ['billing-subscription'],
     queryFn: fetchSubscription,
+  });
+
+  const { data: cacheStats } = useQuery({
+    queryKey: ['cache-stats'],
+    queryFn: fetchCacheStats,
+    refetchInterval: 15000,
+  });
+
+  const flushCacheMutation = useMutation({
+    mutationFn: invalidateCostsCache,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cache-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
+    },
   });
 
   const runJobMutation = useMutation({
@@ -336,6 +354,59 @@ export const OperationsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Tiered Cache Telemetry (L1 + Redis L2) */}
+      {cacheStats && (
+        <div className="rounded-xl border border-zinc-800/80 bg-[#0d0e15] p-6 space-y-4 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                <Zap className="h-4 w-4 text-zinc-400" />
+                Cache Acceleration Telemetry ({cacheStats.active_tier})
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Cache-Aside KPI acceleration with sub-millisecond L1 lookups and Redis L2 distribution.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => flushCacheMutation.mutate()}
+              disabled={flushCacheMutation.isPending}
+              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition disabled:opacity-50 self-start sm:self-auto"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${flushCacheMutation.isPending ? 'animate-spin' : ''}`} />
+              Flush Costs Cache
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs font-mono">
+            <div className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
+              <div className="text-[11px] font-sans text-zinc-400">Hit Rate</div>
+              <div className="text-lg font-semibold text-emerald-400 mt-1">
+                {cacheStats.hit_rate_percent.toFixed(1)}%
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
+              <div className="text-[11px] font-sans text-zinc-400">L1 / L2 Hits</div>
+              <div className="text-lg font-semibold text-zinc-100 mt-1">
+                {cacheStats.l1_hits} / {cacheStats.l2_hits}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
+              <div className="text-[11px] font-sans text-zinc-400">Cache Misses</div>
+              <div className="text-lg font-semibold text-zinc-200 mt-1">{cacheStats.misses}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
+              <div className="text-[11px] font-sans text-zinc-400">Active L1 Keys</div>
+              <div className="text-lg font-semibold text-zinc-200 mt-1">{cacheStats.l1_cached_keys}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
+              <div className="text-[11px] font-sans text-zinc-400">Invalidations</div>
+              <div className="text-lg font-semibold text-zinc-200 mt-1">{cacheStats.invalidations}</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SaaS Subscription Plans & Checkout */}
       <div className="rounded-xl border border-zinc-800/80 bg-[#0d0e15] p-6 space-y-4 shadow-sm">

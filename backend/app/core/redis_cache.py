@@ -1,4 +1,5 @@
 """Tiered Cache-Aside Layer with Redis L2 and In-Memory L1 Resiliency (Rubric: Caching with Redis)."""
+import asyncio
 import functools
 import json
 import logging
@@ -12,6 +13,13 @@ logger = logging.getLogger(__name__)
 _l1_cache: Dict[str, Tuple[float, Any]] = {}
 _redis_healthy: bool = True
 _last_health_check: float = 0.0
+_cache_stats: Dict[str, int] = {
+    "l1_hits": 0,
+    "l2_hits": 0,
+    "misses": 0,
+    "sets": 0,
+    "invalidations": 0,
+}
 
 
 class RedisCacheService:
@@ -44,6 +52,7 @@ class RedisCacheService:
         if key in _l1_cache:
             expires_at, val = _l1_cache[key]
             if now < expires_at:
+                _cache_stats["l1_hits"] += 1
                 return val
             else:
                 _l1_cache.pop(key, None)
@@ -57,10 +66,12 @@ class RedisCacheService:
                     parsed = json.loads(cached)
                     # Warm L1 cache
                     _l1_cache[key] = (now + 60.0, parsed)
+                    _cache_stats["l2_hits"] += 1
                     return parsed
             except Exception:
                 pass
 
+        _cache_stats["misses"] += 1
         return None
 
     @classmethod
@@ -69,6 +80,7 @@ class RedisCacheService:
         now = time.time()
         # Always write to L1
         _l1_cache[key] = (now + ttl_seconds, value)
+        _cache_stats["sets"] += 1
 
         # Write to L2 Redis if available
         if await cls._is_redis_ready():
@@ -110,10 +122,30 @@ class RedisCacheService:
                     await client.delete(*keys)
             except Exception:
                 pass
+        _cache_stats["invalidations"] += deleted_count
         return deleted_count
 
-
-import asyncio
+    @classmethod
+    async def get_stats(cls) -> Dict[str, Any]:
+        """Returns real-time L1/L2 cache hit-rate and connectivity telemetry."""
+        redis_connected = await cls._is_redis_ready()
+        total_hits = _cache_stats["l1_hits"] + _cache_stats["l2_hits"]
+        total_reads = total_hits + _cache_stats["misses"]
+        hit_rate = round((total_hits / total_reads) * 100.0, 1) if total_reads > 0 else 0.0
+        now = time.time()
+        active_l1_keys = sum(1 for expires_at, _ in _l1_cache.values() if now < expires_at)
+        return {
+            "redis_connected": redis_connected,
+            "active_tier": "L1 + Redis L2" if redis_connected else "L1 In-Memory Fallback",
+            "l1_hits": _cache_stats["l1_hits"],
+            "l2_hits": _cache_stats["l2_hits"],
+            "misses": _cache_stats["misses"],
+            "total_hits": total_hits,
+            "hit_rate_percent": hit_rate,
+            "sets": _cache_stats["sets"],
+            "invalidations": _cache_stats["invalidations"],
+            "l1_cached_keys": active_l1_keys,
+        }
 
 
 def cache_aside(namespace: str, ttl_seconds: int = 60):

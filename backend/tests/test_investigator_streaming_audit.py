@@ -1,7 +1,9 @@
 """Automated test suite verifying AI streaming, prompt injection defenses, and token cost telemetry."""
+import json
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.services.integrations import LLMGatewayClient
 from app.services.investigator.models import TokenUsageAudit, detect_prompt_injection
 
 
@@ -78,3 +80,58 @@ def test_copilot_stream_endpoint():
     assert "data: " in text
     assert "[DONE]" in text
     assert "token_usage" in text
+
+    events = []
+    for block in text.strip().split("\n\n"):
+        if not block.startswith("data: "):
+            continue
+        payload = block[6:].strip()
+        if payload == "[DONE]":
+            continue
+        events.append(json.loads(payload))
+
+    phases = [evt["phase"] for evt in events]
+    assert phases[0] == "inspect"
+    assert "tools" in phases
+    assert "citations" in phases
+    assert "provider" in phases
+    assert "token" in phases
+    assert phases[-1] == "audit"
+    assert phases.index("tools") < phases.index("token") < phases.index("audit")
+
+
+def test_copilot_stream_live_provider_delta_chunks(monkeypatch):
+    """Verifies incremental provider token streaming and provider-reported usage on SSE endpoint."""
+    from app.core.config import settings
+
+    async def fake_stream_openai(cls, query: str, system_context: str):
+        yield "Bedrock ", None
+        yield "spike ", None
+        yield "mitigated.", {"prompt_tokens": 110, "completion_tokens": 24}
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test-stream")
+    monkeypatch.setattr(LLMGatewayClient, "_stream_openai", classmethod(fake_stream_openai))
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/investigations/chat/stream",
+        json={"query": "Why did Bedrock spend spike yesterday?"},
+    )
+    assert response.status_code == 200
+    events = [
+        json.loads(block[6:].strip())
+        for block in response.text.strip().split("\n\n")
+        if block.startswith("data: ") and block[6:].strip() != "[DONE]"
+    ]
+    provider_evt = next(evt for evt in events if evt["phase"] == "provider")
+    assert provider_evt["provider"] == "openai-gpt-4o-mini"
+    assert provider_evt["stream_mode"] == "live_sse"
+
+    tokens = "".join(evt["token"] for evt in events if evt["phase"] == "token")
+    assert tokens == "Bedrock spike mitigated."
+
+    audit_evt = next(evt for evt in events if evt["phase"] == "audit")
+    assert audit_evt["token_usage"]["prompt_tokens"] == 110
+    assert audit_evt["token_usage"]["completion_tokens"] == 24
+    assert audit_evt["token_usage"]["usage_source"] == "provider_reported"

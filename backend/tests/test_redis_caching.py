@@ -57,3 +57,27 @@ def test_costs_summary_endpoint_caching():
 
     assert data1["total_net_spend"] == data2["total_net_spend"]
     assert data1["organization_name"] == data2["organization_name"]
+
+
+def test_cache_stats_and_invalidate_endpoints():
+    """Verifies cache hit/miss telemetry and namespace flush endpoints."""
+    client = TestClient(app)
+
+    invalidate_res = client.post("/api/v1/costs/cache/invalidate")
+    assert invalidate_res.status_code == 200
+    assert invalidate_res.json()["namespace"] == "costs"
+
+    miss_res = client.get("/api/v1/costs/summary")
+    assert miss_res.status_code == 200
+    assert miss_res.headers.get("X-Cache") == "MISS"
+
+    hit_res = client.get("/api/v1/costs/summary")
+    assert hit_res.status_code == 200
+    assert hit_res.headers.get("X-Cache") == "HIT"
+
+    stats_res = client.get("/api/v1/costs/cache/stats")
+    assert stats_res.status_code == 200
+    stats = stats_res.json()
+    assert stats["total_hits"] >= 1
+    assert "hit_rate_percent" in stats
+    assert "active_tier" in stats

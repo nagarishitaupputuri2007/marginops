@@ -3,7 +3,7 @@ import json
 import uuid
 import asyncio
 from typing import AsyncGenerator, List, Optional
-from fastapi import APIRouter, HTTPException, Path, status
+from fastapi import APIRouter, HTTPException, Path, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -166,33 +166,24 @@ async def list_function_calling_schemas():
 
 
 @router.post("/chat/stream")
-async def stream_copilot_investigation(req: CopilotChatRequest):
+async def stream_copilot_investigation(req: CopilotChatRequest, request: Request):
     """Server-Sent Events (SSE) streaming endpoint delivering real-time diagnostic tokens.
-    
-    Provides incremental streaming tokens, RAG citations, tool-call trace, and final token telemetry.
+
+    Streams RAG retrieval, bounded tool execution, live provider SSE chunks (or grounded
+    fallback), and final token telemetry while respecting client disconnect/abort signals.
     """
     _assert_safe_prompt(req.query)
-    diagnosis_result = await LLMGatewayClient.diagnose(req.query)
 
     async def sse_event_stream() -> AsyncGenerator[str, None]:
-        yield f"data: {json.dumps({'phase': 'inspect', 'message': 'Executing bounded tools & RAG retrieval...'})}\n\n"
-        await asyncio.sleep(0.01)
+        async for event in LLMGatewayClient.stream_diagnosis(req.query):
+            if await request.is_disconnected():
+                return
+            yield f"data: {json.dumps(event)}\n\n"
+            if event.get("phase") == "inspect":
+                await asyncio.sleep(0.01)
 
-        if diagnosis_result.get("tools_invoked"):
-            yield f"data: {json.dumps({'phase': 'tools', 'tools_invoked': diagnosis_result['tools_invoked']})}\n\n"
-
-        if diagnosis_result["citations"]:
-            yield f"data: {json.dumps({'phase': 'citations', 'citations': diagnosis_result['citations']})}\n\n"
-
-        words = diagnosis_result["diagnosis"].split(" ")
-        for idx, word in enumerate(words):
-            chunk = word if idx == len(words) - 1 else f"{word} "
-            yield f"data: {json.dumps({'phase': 'token', 'token': chunk})}\n\n"
-            await asyncio.sleep(0.01)
-
-        audit: TokenUsageAudit = diagnosis_result["token_usage"]
-        yield f"data: {json.dumps({'phase': 'audit', 'token_usage': audit.model_dump()})}\n\n"
-        yield "data: [DONE]\n\n"
+        if not await request.is_disconnected():
+            yield "data: [DONE]\n\n"
 
     return StreamingResponse(
         sse_event_stream(),

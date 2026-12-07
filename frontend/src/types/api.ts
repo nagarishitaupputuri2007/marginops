@@ -373,3 +373,40 @@ export interface SubscriptionStatus {
   updated_at: string;
   persisted_to_db?: boolean;
 }
+
+export interface CacheStats {
+  redis_connected: boolean;
+  active_tier: string;
+  l1_hits: number;
+  l2_hits: number;
+  misses: number;
+  total_hits: number;
+  hit_rate_percent: number;
+  sets: number;
+  invalidations: number;
+  l1_cached_keys: number;
+}
+
+export interface LedgerAnalyticsRow {
+  feature_name: string;
+  tier: string;
+  service_id: string;
+  record_count: number;
+  total_spend: number;
+}
+
+export interface LedgerAnalyticsResponse {
+  organization_id: string;
+  join_strategy: string;
+  execution_source?: string;
+  rows_count: number;
+  rows: LedgerAnalyticsRow[];
+}
+
+export interface SlackAlertResult {
+  dispatched: boolean;
+  mode: 'dry_run' | 'live_webhook';
+  webhook_configured: boolean;
+  status_code: number;
+  payload: Record<string, any>;
+}

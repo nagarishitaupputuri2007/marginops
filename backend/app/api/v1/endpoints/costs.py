@@ -1,8 +1,13 @@
 """Cost intelligence and infrastructure spend endpoints."""
+import asyncio
 import math
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import func, select
+from app.core.database import AsyncSessionLocal
 from app.core.redis_cache import cache_aside, RedisCacheService
+from app.models.cost_record import CostRecord
+from app.models.product_feature import ProductFeature
 from app.services.cost_persistence import DuplicateImportError
 from app.services.platform_state import PlatformStateService
 
@@ -138,10 +143,70 @@ async def export_cost_audit_report(
     return state.export_financial_audit(export_format="json")
 
 
+@router.get("/cache/stats", response_model=Dict[str, Any])
+async def get_cache_stats() -> Dict[str, Any]:
+    """Returns real-time L1/L2 Redis cache hit rate and key telemetry."""
+    return await RedisCacheService.get_stats()
+
+
+@router.post("/cache/invalidate", response_model=Dict[str, Any])
+async def invalidate_costs_cache() -> Dict[str, Any]:
+    """Flushes the 'costs' namespace across L1 and Redis L2 caches."""
+    invalidated = await RedisCacheService.invalidate_namespace("costs")
+    stats = await RedisCacheService.get_stats()
+    return {
+        "namespace": "costs",
+        "invalidated_keys": invalidated,
+        "stats": stats,
+    }
+
+
 @router.get("/ledger-analytics", response_model=Dict[str, Any])
 async def get_relational_ledger_analytics() -> Dict[str, Any]:
     """Executes multi-table relational JOIN & GROUP BY aggregation across billing entities."""
     state = PlatformStateService.get_instance()
+    try:
+        async with AsyncSessionLocal() as session:
+            stmt = (
+                select(
+                    ProductFeature.name.label("feature_name"),
+                    ProductFeature.tier.label("tier"),
+                    CostRecord.service_id.label("service_id"),
+                    func.count(CostRecord.id).label("record_count"),
+                    func.sum(CostRecord.billing_amount).label("total_spend"),
+                )
+                .join(
+                    ProductFeature,
+                    (CostRecord.product_feature_id == ProductFeature.id)
+                    & (CostRecord.organization_id == ProductFeature.organization_id),
+                )
+                .where(CostRecord.organization_id == state.organization_id)
+                .group_by(ProductFeature.name, ProductFeature.tier, CostRecord.service_id)
+                .order_by(func.sum(CostRecord.billing_amount).desc())
+            )
+            res = await asyncio.wait_for(session.execute(stmt), timeout=3.0)
+            db_rows = res.all()
+            if db_rows:
+                rows = [
+                    {
+                        "feature_name": r.feature_name,
+                        "tier": r.tier.value if hasattr(r.tier, "value") else str(r.tier),
+                        "service_id": r.service_id,
+                        "record_count": int(r.record_count),
+                        "total_spend": round(float(r.total_spend or 0.0), 4),
+                    }
+                    for r in db_rows
+                ]
+                return {
+                    "organization_id": str(state.organization_id),
+                    "join_strategy": "CostRecord INNER JOIN ProductFeature (PostgreSQL GROUP BY)",
+                    "execution_source": "postgresql_sql_join",
+                    "rows_count": len(rows),
+                    "rows": rows,
+                }
+    except Exception:
+        pass
+
     records = state.get_billing_records()
     feat_lookup = {f["slug"]: f for f in state._features}
     grouped: Dict[tuple, Dict[str, Any]] = {}
@@ -166,6 +231,7 @@ async def get_relational_ledger_analytics() -> Dict[str, Any]:
     return {
         "organization_id": str(state.organization_id),
         "join_strategy": "CostRecord INNER JOIN AllocationRule INNER JOIN ProductFeature",
+        "execution_source": "in_memory_join_emulator",
         "rows_count": len(rows),
         "rows": rows,
     }

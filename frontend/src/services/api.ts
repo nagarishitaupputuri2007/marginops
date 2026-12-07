@@ -5,13 +5,16 @@ import type {
   ApprovalActionCard,
   BenchmarkReport,
   BillingPlan,
+  CacheStats,
   CostAttributionSummary,
   CostExplorerResponse,
   CronJobStatus,
   HealthResponse,
   InvestigationReport,
   KpiSummary,
+  LedgerAnalyticsResponse,
   RAGCitation,
+  SlackAlertResult,
   SpendForecastReport,
   SubscriptionStatus,
   TelemetryAnnotation,
@@ -224,6 +227,16 @@ export async function loginWithPassword(email: string, password: string): Promis
   return response.data;
 }
 
+export async function registerUserAccount(payload: {
+  email: string;
+  password: string;
+  full_name: string;
+  role?: 'FINOPS_ADMIN' | 'FINOPS_ENGINEER' | 'FINANCE_VIEWER';
+}): Promise<UserProfile> {
+  const response = await apiClient.post<UserProfile>('/auth/register', payload);
+  return response.data;
+}
+
 export async function loginWithOAuth(provider: 'google' | 'github'): Promise<TokenResponse> {
   const authCode = `${provider}_sso_grant_${Date.now().toString(36)}`;
   const response = await apiClient.post<TokenResponse>('/auth/oauth/login', {
@@ -244,11 +257,13 @@ export async function streamCopilotQuery(
   query: string,
   handlers: {
     onPhase?: (message: string) => void;
+    onProvider?: (info: { provider: string; stream_mode: string }) => void;
     onTools?: (tools: string[]) => void;
     onCitations?: (citations: RAGCitation[]) => void;
     onToken: (token: string) => void;
     onAudit?: (audit: TokenUsageAudit) => void;
-  }
+  },
+  signal?: AbortSignal
 ): Promise<void> {
   const token = getStoredToken();
   const res = await fetch(`${API_BASE_URL}/investigations/chat/stream`, {
@@ -258,6 +273,7 @@ export async function streamCopilotQuery(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ query }),
+    signal,
   });
 
   if (!res.ok) {
@@ -276,37 +292,56 @@ export async function streamCopilotQuery(
     throw new Error('Streaming response body unavailable');
   }
 
+  const handleSseEvent = async (rawEvent: string): Promise<boolean> => {
+    const line = rawEvent.trim();
+    if (!line.startsWith('data:')) return false;
+    const dataStr = line.slice(5).trim();
+    if (dataStr === '[DONE]') return true;
+
+    try {
+      const parsed = JSON.parse(dataStr);
+      if (parsed.phase === 'inspect' && parsed.message) handlers.onPhase?.(parsed.message);
+      if (parsed.phase === 'provider' && parsed.provider) {
+        handlers.onProvider?.({
+          provider: parsed.provider,
+          stream_mode: parsed.stream_mode || 'grounded_fallback',
+        });
+      }
+      if (parsed.phase === 'tools' && parsed.tools_invoked) handlers.onTools?.(parsed.tools_invoked);
+      if (parsed.phase === 'citations' && parsed.citations) handlers.onCitations?.(parsed.citations);
+      if (parsed.phase === 'token' && typeof parsed.token === 'string') {
+        handlers.onToken(parsed.token);
+        await yieldToEventLoop();
+      }
+      if (parsed.phase === 'audit' && parsed.token_usage) handlers.onAudit?.(parsed.token_usage);
+    } catch {
+      // skip partial SSE frame
+    }
+    return false;
+  };
+
   const decoder = new TextDecoder();
   let buffer = '';
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
 
-    for (const rawEvent of events) {
-      const line = rawEvent.trim();
-      if (!line.startsWith('data:')) continue;
-      const dataStr = line.slice(5).trim();
-      if (dataStr === '[DONE]') return;
-
-      try {
-        const parsed = JSON.parse(dataStr);
-        if (parsed.phase === 'inspect' && parsed.message) handlers.onPhase?.(parsed.message);
-        if (parsed.phase === 'tools' && parsed.tools_invoked) handlers.onTools?.(parsed.tools_invoked);
-        if (parsed.phase === 'citations' && parsed.citations) handlers.onCitations?.(parsed.citations);
-        if (parsed.phase === 'token' && typeof parsed.token === 'string') {
-          handlers.onToken(parsed.token);
-          await yieldToEventLoop();
-        }
-        if (parsed.phase === 'audit' && parsed.token_usage) handlers.onAudit?.(parsed.token_usage);
-      } catch {
-        // skip partial SSE frame
+      for (const rawEvent of events) {
+        if (await handleSseEvent(rawEvent)) return;
       }
     }
+
+    if (buffer.trim()) {
+      await handleSseEvent(buffer);
+    }
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -370,5 +405,35 @@ export async function createBillingCheckout(planId: string, customerEmail: strin
     plan_id: planId,
     customer_email: customerEmail,
   });
+  return response.data;
+}
+
+// Redis Cache Telemetry & Relational Ledger JOINs
+export async function fetchCacheStats(): Promise<CacheStats> {
+  const response = await apiClient.get<CacheStats>('/costs/cache/stats');
+  return response.data;
+}
+
+export async function invalidateCostsCache(): Promise<{
+  namespace: string;
+  invalidated_keys: number;
+  stats: CacheStats;
+}> {
+  const response = await apiClient.post('/costs/cache/invalidate');
+  return response.data;
+}
+
+export async function fetchLedgerAnalytics(): Promise<LedgerAnalyticsResponse> {
+  const response = await apiClient.get<LedgerAnalyticsResponse>('/costs/ledger-analytics');
+  return response.data;
+}
+
+export async function dispatchSlackAnomalyAlert(payload: {
+  title: string;
+  severity: string;
+  service_id: string;
+  cost_impact_usd: number;
+}): Promise<SlackAlertResult> {
+  const response = await apiClient.post<SlackAlertResult>('/telemetry/alerts/slack', payload);
   return response.data;
 }
