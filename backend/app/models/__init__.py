@@ -14,6 +14,7 @@ from app.models.enums import (
 from app.models.user import User
 from app.models.organization import Organization
 from app.models.billing_subscription import BillingSubscription, BillingPaymentEvent
+from app.models.investigation_decision import InvestigationDecision
 from app.models.cloud_account import CloudAccount
 from app.models.cost_center import CostCenter
 from app.models.budget import Budget
@@ -47,6 +48,7 @@ __all__ = [
     "Organization",
     "BillingSubscription",
     "BillingPaymentEvent",
+    "InvestigationDecision",
     "CloudAccount",
     "CostCenter",
     "Budget",

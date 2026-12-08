@@ -1,14 +1,33 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootLayout } from '@/layouts/RootLayout';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { CostExplorerPage } from '@/pages/CostExplorerPage';
-import { UnitEconomicsPage } from '@/pages/UnitEconomicsPage';
-import { AnomaliesPage } from '@/pages/AnomaliesPage';
-import { InvestigatorPage } from '@/pages/InvestigatorPage';
-import { OperationsPage } from '@/pages/OperationsPage';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+
+const DashboardPage = lazy(() =>
+  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const CostExplorerPage = lazy(() =>
+  import('@/pages/CostExplorerPage').then((m) => ({ default: m.CostExplorerPage }))
+);
+const UnitEconomicsPage = lazy(() =>
+  import('@/pages/UnitEconomicsPage').then((m) => ({ default: m.UnitEconomicsPage }))
+);
+const AnomaliesPage = lazy(() =>
+  import('@/pages/AnomaliesPage').then((m) => ({ default: m.AnomaliesPage }))
+);
+const InvestigatorPage = lazy(() =>
+  import('@/pages/InvestigatorPage').then((m) => ({ default: m.InvestigatorPage }))
+);
+const OperationsPage = lazy(() =>
+  import('@/pages/OperationsPage').then((m) => ({ default: m.OperationsPage }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="flex items-center justify-center h-64 text-xs font-mono text-zinc-400">
+    Loading MarginOps module...
+  </div>
+);
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -83,17 +102,19 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<RootLayout />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="explorer" element={<CostExplorerPage />} />
-              <Route path="unit-economics" element={<UnitEconomicsPage />} />
-              <Route path="anomalies" element={<AnomaliesPage />} />
-              <Route path="investigator" element={<InvestigatorPage />} />
-              <Route path="operations" element={<OperationsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              <Route path="/" element={<RootLayout />}>
+                <Route index element={<DashboardPage />} />
+                <Route path="explorer" element={<CostExplorerPage />} />
+                <Route path="unit-economics" element={<UnitEconomicsPage />} />
+                <Route path="anomalies" element={<AnomaliesPage />} />
+                <Route path="investigator" element={<InvestigatorPage />} />
+                <Route path="operations" element={<OperationsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
   buildEngineStreamBadge,
@@ -252,7 +252,15 @@ export const RootLayout: React.FC = () => {
 
         {/* Scrollable View Content */}
         <main className="flex-1 p-8 overflow-y-auto">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center h-64 text-xs font-mono text-zinc-400">
+                Loading MarginOps module...
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

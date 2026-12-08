@@ -23,6 +23,7 @@ from app.core.database import AsyncSessionLocal
 from app.models.billing_subscription import BillingPaymentEvent, BillingSubscription
 from app.models.cost_record import CostRecord
 from app.models.enums import UnitMetricType, UserRole
+from app.models.investigation_decision import InvestigationDecision
 from app.models.organization import Organization
 from app.models.product_feature import ProductFeature
 from app.models.user import User
@@ -83,6 +84,7 @@ class PlatformStateService:
         self._ingestion_report: Optional[IngestionReport] = None
         self._anomalies_summary: Optional[AnomalyDetectionSummary] = None
         self._investigations: Dict[uuid.UUID, InvestigationReport] = {}
+        self._investigation_decisions: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._telemetry_events: List[TelemetryEvent] = []
         self._features: List[Dict[str, Any]] = []
         self._users: Dict[str, Dict[str, Any]] = {}
@@ -242,6 +244,24 @@ class PlatformStateService:
             # Generate reports for all major anomalies
             report = investigator.investigate(anomaly)
             self._investigations[report.id] = report
+
+        self._apply_saved_decisions_to_investigations()
+
+    def _apply_saved_decisions_to_investigations(self) -> None:
+        """Applies durable governance decisions onto generated investigation reports."""
+        if not self._investigation_decisions:
+            return
+        for report in self._investigations.values():
+            decision = self._investigation_decisions.get((report.anomaly_title, report.anomaly_type))
+            if not decision:
+                continue
+            status_val = InvestigationStatus(decision["status"])
+            report.status = status_val
+            if report.approval_card:
+                report.approval_card.status = status_val
+                report.approval_card.reviewed_by = decision["reviewed_by"]
+                report.approval_card.reviewed_at = decision["reviewed_at"]
+                report.approval_card.review_notes = decision["review_notes"]
 
     def get_billing_records(self) -> List[Any]:
         return self._ingestion_report.records if self._ingestion_report else []
@@ -462,17 +482,41 @@ class PlatformStateService:
     def get_investigation_by_id(self, investigation_id: uuid.UUID) -> Optional[InvestigationReport]:
         return self._investigations.get(investigation_id)
 
+    def _decide_investigation_in_memory(
+        self,
+        action: str,
+        investigation_id: uuid.UUID,
+        reviewer_email: str,
+        notes: Optional[str] = None,
+    ) -> Optional[Tuple[InvestigationReport, ApprovalActionCard]]:
+        report = self.get_investigation_by_id(investigation_id)
+        if not report:
+            return None
+        investigator = EvidenceLedInvestigator()
+        handlers = {
+            "approve": investigator.approve_action,
+            "reject": investigator.reject_action,
+            "dismiss": investigator.dismiss_action,
+        }
+        handler = handlers[action]
+        card = handler(report, reviewer_email, notes)
+        self._investigation_decisions[(report.anomaly_title, report.anomaly_type)] = {
+            "status": card.status.value,
+            "reviewed_by": card.reviewed_by or reviewer_email,
+            "reviewed_at": card.reviewed_at or datetime.now(timezone.utc),
+            "review_notes": card.review_notes,
+            "audit_hash": card.audit_hash,
+        }
+        return report, card
+
     def approve_investigation(
         self,
         investigation_id: uuid.UUID,
         reviewer_email: str,
         notes: Optional[str] = None,
     ) -> Optional[ApprovalActionCard]:
-        report = self.get_investigation_by_id(investigation_id)
-        if not report:
-            return None
-        investigator = EvidenceLedInvestigator()
-        return investigator.approve_action(report, reviewer_email, notes)
+        result = self._decide_investigation_in_memory("approve", investigation_id, reviewer_email, notes)
+        return result[1] if result else None
 
     def reject_investigation(
         self,
@@ -480,11 +524,8 @@ class PlatformStateService:
         reviewer_email: str,
         notes: Optional[str] = None,
     ) -> Optional[ApprovalActionCard]:
-        report = self.get_investigation_by_id(investigation_id)
-        if not report:
-            return None
-        investigator = EvidenceLedInvestigator()
-        return investigator.reject_action(report, reviewer_email, notes)
+        result = self._decide_investigation_in_memory("reject", investigation_id, reviewer_email, notes)
+        return result[1] if result else None
 
     def dismiss_investigation(
         self,
@@ -492,11 +533,132 @@ class PlatformStateService:
         reviewer_email: str,
         notes: Optional[str] = None,
     ) -> Optional[ApprovalActionCard]:
-        report = self.get_investigation_by_id(investigation_id)
-        if not report:
+        result = self._decide_investigation_in_memory("dismiss", investigation_id, reviewer_email, notes)
+        return result[1] if result else None
+
+    def _hydrate_decisions_from_orm(self, rows: Sequence[InvestigationDecision]) -> None:
+        for row in rows:
+            self._investigation_decisions[(row.anomaly_title, row.anomaly_type)] = {
+                "status": row.status,
+                "reviewed_by": row.reviewed_by,
+                "reviewed_at": row.reviewed_at or datetime.now(timezone.utc),
+                "review_notes": row.review_notes,
+                "audit_hash": row.audit_hash,
+            }
+        self._apply_saved_decisions_to_investigations()
+
+    async def decide_investigation_persistent(
+        self,
+        action: str,
+        investigation_id: uuid.UUID,
+        reviewer_email: str,
+        notes: Optional[str] = None,
+        session: Optional[AsyncSession] = None,
+    ) -> Optional[ApprovalActionCard]:
+        """Applies governance action and persists the decision record to PostgreSQL."""
+        result = self._decide_investigation_in_memory(action, investigation_id, reviewer_email, notes)
+        if not result:
             return None
-        investigator = EvidenceLedInvestigator()
-        return investigator.dismiss_action(report, reviewer_email, notes)
+        report, card = result
+
+        async def _persist(db_session: AsyncSession) -> None:
+            org_res = await db_session.execute(
+                select(Organization).where(Organization.id == self.organization_id)
+            )
+            if org_res.scalar_one_or_none() is None:
+                db_session.add(
+                    Organization(
+                        id=self.organization_id,
+                        name=self.organization_name,
+                        slug="acme-cloud-ai",
+                        currency="USD",
+                        is_active=True,
+                    )
+                )
+                await db_session.flush()
+            existing_res = await db_session.execute(
+                select(InvestigationDecision).where(
+                    InvestigationDecision.organization_id == self.organization_id,
+                    InvestigationDecision.anomaly_title == report.anomaly_title,
+                    InvestigationDecision.anomaly_type == report.anomaly_type,
+                )
+            )
+            row = existing_res.scalar_one_or_none()
+            reviewed_at = card.reviewed_at or datetime.now(timezone.utc)
+            if row is None:
+                db_session.add(
+                    InvestigationDecision(
+                        organization_id=self.organization_id,
+                        anomaly_title=report.anomaly_title,
+                        anomaly_type=report.anomaly_type,
+                        status=card.status.value,
+                        reviewed_by=card.reviewed_by or reviewer_email,
+                        reviewed_at=reviewed_at,
+                        review_notes=card.review_notes,
+                        audit_hash=card.audit_hash,
+                    )
+                )
+            else:
+                row.status = card.status.value
+                row.reviewed_by = card.reviewed_by or reviewer_email
+                row.reviewed_at = reviewed_at
+                row.review_notes = card.review_notes
+                row.audit_hash = card.audit_hash
+
+        try:
+            if session is not None:
+                await _persist(session)
+            else:
+                async with AsyncSessionLocal() as db_session:
+                    async with db_session.begin():
+                        await asyncio.wait_for(_persist(db_session), timeout=4.0)
+        except Exception as exc:
+            logger.warning("PostgreSQL investigation decision persistence skipped; kept in memory: %s", exc)
+
+        return card
+
+    def decide_investigation_sync_db(
+        self,
+        session: Session,
+        action: str,
+        investigation_id: uuid.UUID,
+        reviewer_email: str,
+        notes: Optional[str] = None,
+    ) -> Optional[ApprovalActionCard]:
+        """Synchronous counterpart for SQLAlchemy Session decision persistence tests."""
+        result = self._decide_investigation_in_memory(action, investigation_id, reviewer_email, notes)
+        if not result:
+            return None
+        report, card = result
+        row = session.execute(
+            select(InvestigationDecision).where(
+                InvestigationDecision.organization_id == self.organization_id,
+                InvestigationDecision.anomaly_title == report.anomaly_title,
+                InvestigationDecision.anomaly_type == report.anomaly_type,
+            )
+        ).scalar_one_or_none()
+        reviewed_at = card.reviewed_at or datetime.now(timezone.utc)
+        if row is None:
+            session.add(
+                InvestigationDecision(
+                    organization_id=self.organization_id,
+                    anomaly_title=report.anomaly_title,
+                    anomaly_type=report.anomaly_type,
+                    status=card.status.value,
+                    reviewed_by=card.reviewed_by or reviewer_email,
+                    reviewed_at=reviewed_at,
+                    review_notes=card.review_notes,
+                    audit_hash=card.audit_hash,
+                )
+            )
+        else:
+            row.status = card.status.value
+            row.reviewed_by = card.reviewed_by or reviewer_email
+            row.reviewed_at = reviewed_at
+            row.review_notes = card.review_notes
+            row.audit_hash = card.audit_hash
+        session.flush()
+        return card
 
     def _feature_id_by_slug(self) -> Dict[str, uuid.UUID]:
         mapping = {f["slug"]: f["id"] for f in self._features}
@@ -751,6 +913,14 @@ class PlatformStateService:
                 await session.flush()
                 self._hydrate_subscription_from_orm(new_sub)
 
+            # Hydrate saved AI investigation governance decisions
+            decision_res = await session.execute(
+                select(InvestigationDecision).where(
+                    InvestigationDecision.organization_id == self.organization_id
+                )
+            )
+            self._hydrate_decisions_from_orm(list(decision_res.scalars().all()))
+
             return records_hydrated
 
         if session.in_transaction():
@@ -828,6 +998,16 @@ class PlatformStateService:
                 session.add(new_sub)
                 session.flush()
                 self._hydrate_subscription_from_orm(new_sub)
+
+            # Hydrate saved AI investigation governance decisions
+            db_decisions = list(
+                session.execute(
+                    select(InvestigationDecision).where(
+                        InvestigationDecision.organization_id == self.organization_id
+                    )
+                ).scalars().all()
+            )
+            self._hydrate_decisions_from_orm(db_decisions)
 
             return records_hydrated
 

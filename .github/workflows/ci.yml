@@ -45,3 +45,5 @@ jobs:
         run: npm ci
       - name: TypeScript check & Vite build
         run: npm run build
+      - name: Run frontend unit tests
+        run: node --experimental-strip-types --test src/utils/healthStatus.test.ts

@@ -9,7 +9,15 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.main import app
-from app.models import Base, BillingPaymentEvent, BillingSubscription, CostRecord, ImportBatch, User
+from app.models import (
+    Base,
+    BillingPaymentEvent,
+    BillingSubscription,
+    CostRecord,
+    ImportBatch,
+    InvestigationDecision,
+    User,
+)
 from app.models.enums import UserRole
 from app.services.cost_persistence import CostPersistenceService, DuplicateImportError
 from app.services.platform_state import PlatformStateService
@@ -174,5 +182,37 @@ def test_users_and_billing_subscription_survive_restart(tmp_path):
         assert restored_sub["active_plan_id"] == "growth"
         assert restored_sub["last_payment_session_id"] == "cs_live_persist_growth_01"
         assert restored_sub["persisted_to_db"] is True
+
+        # 4. Persist an AI investigation approval decision and verify restart survival
+        investigations1 = state2.get_investigations()
+        assert investigations1
+        target_inv = investigations1[0]
+        with Session(engine) as session3:
+            card = state2.decide_investigation_sync_db(
+                session=session3,
+                action="approve",
+                investigation_id=target_inv.id,
+                reviewer_email="cfo.persist@marginops.io",
+                notes="Approved via PostgreSQL governance audit gate",
+            )
+            assert card is not None
+            assert card.status.value == "approved"
+            session3.commit()
+            assert session3.query(InvestigationDecision).count() == 1
+
+        state3 = PlatformStateService(organization_id=test_org_id)
+        with Session(engine) as session4:
+            assert state3.sync_with_db_sync(session4) is True
+
+        restored_inv = next(
+            inv
+            for inv in state3.get_investigations()
+            if inv.anomaly_title == target_inv.anomaly_title and inv.anomaly_type == target_inv.anomaly_type
+        )
+        assert restored_inv.status.value == "approved"
+        assert restored_inv.approval_card is not None
+        assert restored_inv.approval_card.status.value == "approved"
+        assert restored_inv.approval_card.reviewed_by == "cfo.persist@marginops.io"
+        assert restored_inv.approval_card.review_notes == "Approved via PostgreSQL governance audit gate"
     finally:
         engine.dispose()

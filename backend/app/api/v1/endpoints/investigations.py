@@ -86,7 +86,8 @@ async def approve_investigation(
     Verifies reviewer identity, seals cryptographic SHA-256 audit fingerprint, and commits decision.
     """
     state = PlatformStateService.get_instance()
-    card = state.approve_investigation(
+    card = await state.decide_investigation_persistent(
+        action="approve",
         investigation_id=investigation_id,
         reviewer_email=decision.reviewer_email,
         notes=decision.notes,
@@ -106,7 +107,8 @@ async def reject_investigation(
 ) -> ApprovalActionCard:
     """Rejects the investigator's recommended remediation with mandatory review notes."""
     state = PlatformStateService.get_instance()
-    card = state.reject_investigation(
+    card = await state.decide_investigation_persistent(
+        action="reject",
         investigation_id=investigation_id,
         reviewer_email=decision.reviewer_email,
         notes=decision.notes,
@@ -126,7 +128,8 @@ async def dismiss_investigation(
 ) -> ApprovalActionCard:
     """Dismisses the investigation as an expected anomaly or false positive."""
     state = PlatformStateService.get_instance()
-    card = state.dismiss_investigation(
+    card = await state.decide_investigation_persistent(
+        action="dismiss",
         investigation_id=investigation_id,
         reviewer_email=decision.reviewer_email,
         notes=decision.notes,
