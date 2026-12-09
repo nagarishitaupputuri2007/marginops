@@ -410,3 +410,29 @@ export interface SlackAlertResult {
   status_code: number;
   payload: Record<string, any>;
 }
+
+export interface RAGRetrievalResult {
+  query: string;
+  total_retrieved: number;
+  chunks: Array<{
+    chunk_id: string;
+    category: string;
+    title: string;
+    source: string;
+    content: string;
+    similarity_score: number;
+  }>;
+}
+
+export interface ToolSchemaDefinition {
+  type: string;
+  function: {
+    name: string;
+    description: string;
+    parameters: {
+      type: string;
+      properties: Record<string, { type: string; description?: string; enum?: string[] }>;
+      required?: string[];
+    };
+  };
+}

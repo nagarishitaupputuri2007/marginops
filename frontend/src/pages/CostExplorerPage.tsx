@@ -67,6 +67,7 @@ export const CostExplorerPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['cost-attribution'] });
       queryClient.invalidateQueries({ queryKey: ['cost-explorer'] });
       queryClient.invalidateQueries({ queryKey: ['ledger-analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['unit-economics-report'] });
       queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
       queryClient.invalidateQueries({ queryKey: ['anomalies-active'] });
     },

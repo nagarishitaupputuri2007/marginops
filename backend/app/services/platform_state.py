@@ -303,20 +303,22 @@ class PlatformStateService:
         return sorted(filtered, key=lambda x: x["billing_date"])
 
     def get_unit_economics_report(self) -> UnitEconomicsReport:
-        """Generates real-time Unit Economics Report fusing costs with telemetry."""
+        """Generates real-time Unit Economics Report fusing live attributed COGS with telemetry."""
+        attribution = self.get_attribution_summary()
+        attributed_by_id = {
+            uuid.UUID(item["feature_id"]): Decimal(str(item["allocated_amount"]))
+            for item in attribution.get("by_feature", [])
+        }
         feat_costs = {
-            self._features[0]["id"]: Decimal("2150.00"),  # Search
-            self._features[1]["id"]: Decimal("5800.00"),  # AI Copilot
-            self._features[2]["id"]: Decimal("1450.00"),  # Cost Intelligence
-            self._features[3]["id"]: Decimal("2950.00"),  # Anomaly Detector
-            self._features[4]["id"]: Decimal("745.00"),   # Infra Optimizer
+            feat["id"]: attributed_by_id.get(feat["id"], Decimal("0.0000"))
+            for feat in self._features
         }
         revenues = {
-            self._features[0]["id"]: Decimal("11500.00"), # 81.3% margin (HEALTHY)
-            self._features[1]["id"]: Decimal("12000.00"), # 51.7% margin (CRITICAL, Target 70%)
-            self._features[2]["id"]: Decimal("9000.00"),  # 83.9% margin (HEALTHY)
-            self._features[3]["id"]: Decimal("10000.00"), # 70.5% margin (WARNING, Target 75%)
-            self._features[4]["id"]: Decimal("0.00"),     # NO_REVENUE (Internal)
+            self._features[0]["id"]: Decimal("8500.00"),   # Semantic Search
+            self._features[1]["id"]: Decimal("11200.00"),  # AI Copilot (CRITICAL vs 70% target)
+            self._features[2]["id"]: Decimal("12000.00"),  # Cost Intelligence (HEALTHY vs 80% target)
+            self._features[3]["id"]: Decimal("16500.00"),  # Anomaly Detector (WARNING vs 75% target)
+            self._features[4]["id"]: Decimal("0.00"),      # Infrastructure Optimizer (Internal overhead)
         }
 
         return self.unit_economics_engine.fuse_costs_and_telemetry(

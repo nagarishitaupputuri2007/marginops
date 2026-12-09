@@ -83,6 +83,14 @@ def test_unit_economics_report_endpoint(client):
     assert "HEALTHY" in statuses
     assert "CRITICAL" in statuses
 
+    # Verify total attributed COGS reconciles dynamically with Hare-Niemeyer attribution
+    attr_res = client.get("/api/v1/costs/attribution")
+    assert attr_res.status_code == 200
+    assert float(data["total_attributed_cost"]) == pytest.approx(
+        float(attr_res.json()["total_allocated_amount"]),
+        abs=0.02,
+    )
+
 
 def test_anomalies_active_endpoint(client):
     """Verifies /api/v1/anomalies returns multi-cloud detected anomalies."""

@@ -14,12 +14,14 @@ import type {
   KpiSummary,
   LedgerAnalyticsResponse,
   RAGCitation,
+  RAGRetrievalResult,
   SlackAlertResult,
   SpendForecastReport,
   SubscriptionStatus,
   TelemetryAnnotation,
   TokenResponse,
   TokenUsageAudit,
+  ToolSchemaDefinition,
   UnitEconomicsReport,
   UserProfile,
 } from '@/types/api';
@@ -435,5 +437,21 @@ export async function dispatchSlackAnomalyAlert(payload: {
   cost_impact_usd: number;
 }): Promise<SlackAlertResult> {
   const response = await apiClient.post<SlackAlertResult>('/telemetry/alerts/slack', payload);
+  return response.data;
+}
+
+export async function retrieveRagKnowledge(
+  query: string,
+  topK: number = 3
+): Promise<RAGRetrievalResult> {
+  const response = await apiClient.post<RAGRetrievalResult>('/investigations/rag/retrieve', {
+    query,
+    top_k: topK,
+  });
+  return response.data;
+}
+
+export async function fetchInvestigationToolSchemas(): Promise<{ tools: ToolSchemaDefinition[] }> {
+  const response = await apiClient.get<{ tools: ToolSchemaDefinition[] }>('/investigations/tools/schemas');
   return response.data;
 }
