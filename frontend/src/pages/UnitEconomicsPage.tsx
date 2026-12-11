@@ -22,7 +22,7 @@ export const UnitEconomicsPage: React.FC = () => {
     switch (status) {
       case 'HEALTHY':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
             <CheckCircle2 className="h-3 w-3" /> Healthy
           </span>
         );
@@ -41,7 +41,7 @@ export const UnitEconomicsPage: React.FC = () => {
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-600 border border-zinc-200">
             <HelpCircle className="h-3 w-3" /> Overhead
           </span>
         );
@@ -64,73 +64,73 @@ export const UnitEconomicsPage: React.FC = () => {
     <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Unit Economics</h1>
-          <p className="text-slate-500 text-xs mt-1">
+          <h1 className="text-2xl font-semibold text-zinc-900 tracking-tight">Unit Economics</h1>
+          <p className="text-zinc-500 text-xs mt-1">
             Feature gross margin profitability paired with API request and token efficiency.
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-2 flex items-center gap-4 text-xs shadow-2xs">
+        <div className="bg-white border border-zinc-200 rounded-xl px-4 py-2 flex items-center gap-4 text-xs shadow-2xs">
           <div>
-            <div className="text-slate-500 text-[11px]">Portfolio Margin</div>
-            <div className="text-lg font-semibold tracking-tight text-slate-900 tabular-nums">
+            <div className="text-zinc-500 text-[11px]">Portfolio Margin</div>
+            <div className="text-lg font-semibold tracking-tight text-zinc-900 tabular-nums">
               {isLoading ? '...' : `${Number(unitEcon?.overall_gross_margin_percent ?? 0).toFixed(1)}%`}
             </div>
           </div>
-          <div className="border-l border-slate-200 pl-4">
-            <div className="text-slate-500 text-[11px]">Target</div>
-            <div className="text-xs font-semibold text-emerald-700 mt-0.5">70.0% min</div>
+          <div className="border-l border-zinc-200 pl-4">
+            <div className="text-zinc-500 text-[11px]">Target</div>
+            <div className="text-xs font-semibold text-teal-700 mt-0.5">70.0% min</div>
           </div>
         </div>
       </div>
 
       {/* Unified Summary Strip */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
+      <div className="bg-white border border-zinc-200/90 rounded-2xl shadow-2xs grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-zinc-200/80">
         <div className="p-5">
-          <span className="text-xs font-medium text-slate-500">Attributed COGS</span>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+          <span className="text-xs font-medium text-zinc-500">Attributed COGS</span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
             ${Number(unitEcon?.total_attributed_cost ?? 0).toLocaleString('en-US', {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Live attributed cloud spend</p>
+          <p className="text-[11px] text-zinc-500 mt-1">Live attributed cloud spend</p>
         </div>
 
         <div className="p-5">
-          <span className="text-xs font-medium text-slate-500">SaaS Revenue</span>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-emerald-700 tabular-nums">
+          <span className="text-xs font-medium text-zinc-500">SaaS Revenue</span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-teal-700 tabular-nums">
             ${Number(unitEcon?.total_revenue ?? 0).toLocaleString('en-US', {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Allocated contract value</p>
+          <p className="text-[11px] text-zinc-500 mt-1">Allocated contract value</p>
         </div>
 
         <div className="p-5">
-          <span className="text-xs font-medium text-slate-500">API Requests</span>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 font-mono tabular-nums">
+          <span className="text-xs font-medium text-zinc-500">API Requests</span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 font-mono tabular-nums">
             {(unitEcon?.total_requests ?? 0).toLocaleString()}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Tracked request throughput</p>
+          <p className="text-[11px] text-zinc-500 mt-1">Tracked request throughput</p>
         </div>
 
         <div className="p-5">
-          <span className="text-xs font-medium text-slate-500">AI Token Volume</span>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 font-mono tabular-nums">
+          <span className="text-xs font-medium text-zinc-500">AI Token Volume</span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 font-mono tabular-nums">
             {((unitEcon?.total_tokens ?? 0) / 1000000).toFixed(1)}M
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Bedrock &amp; OpenAI combined</p>
+          <p className="text-[11px] text-zinc-500 mt-1">Bedrock &amp; OpenAI combined</p>
         </div>
       </div>
 
       {/* Feature Gross Margin Scorecard with Visual Target Bars */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="mo-card rounded-xl overflow-hidden shadow-2xs">
+        <div className="px-6 py-4 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Product Feature Gross Margins</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h2 className="text-sm font-semibold text-zinc-900">Product Feature Gross Margins</h2>
+            <p className="text-xs text-zinc-500 mt-0.5">
               Actual margin vs target compliance across customer-facing and internal features.
             </p>
           </div>
@@ -143,8 +143,8 @@ export const UnitEconomicsPage: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-700">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[11px]">
+          <table className="w-full text-left text-xs text-zinc-700">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider font-semibold text-[11px]">
               <tr>
                 <th className="px-5 py-3">Feature</th>
                 <th className="px-4 py-3 text-right">COGS</th>
@@ -154,16 +154,16 @@ export const UnitEconomicsPage: React.FC = () => {
                 <th className="px-5 py-3 text-center">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+            <tbody className="divide-y divide-zinc-100 font-mono tabular-nums">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500 font-sans">
+                  <td colSpan={6} className="px-5 py-8 text-center text-zinc-500 font-sans">
                     Calculating unit margins...
                   </td>
                 </tr>
               ) : unitEcon?.margins?.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500 font-sans">
+                  <td colSpan={6} className="px-5 py-8 text-center text-zinc-500 font-sans">
                     No product feature margins calculated yet.
                   </td>
                 </tr>
@@ -181,17 +181,17 @@ export const UnitEconomicsPage: React.FC = () => {
                   return (
                     <tr
                       key={m.product_feature_id || m.feature_id || idx}
-                      className="hover:bg-slate-50/80 transition"
+                      className="hover:bg-zinc-50/80 transition"
                     >
                       <td className="px-5 py-3.5 font-sans">
-                        <div className="font-semibold text-slate-900">{m.feature_name}</div>
-                        <span className="text-[10px] text-slate-400 uppercase">{m.tier}</span>
+                        <div className="font-semibold text-zinc-900">{m.feature_name}</div>
+                        <span className="text-[10px] text-zinc-400 uppercase">{m.tier}</span>
                       </td>
-                      <td className="px-4 py-3.5 text-right text-slate-700">${cogs.toFixed(2)}</td>
-                      <td className="px-4 py-3.5 text-right text-emerald-700 font-semibold">
+                      <td className="px-4 py-3.5 text-right text-zinc-700">${cogs.toFixed(2)}</td>
+                      <td className="px-4 py-3.5 text-right text-teal-700 font-semibold">
                         ${rev.toFixed(2)}
                       </td>
-                      <td className="px-4 py-3.5 text-right text-slate-900 font-medium">
+                      <td className="px-4 py-3.5 text-right text-zinc-900 font-medium">
                         ${gp.toFixed(2)}
                       </td>
                       <td className="px-4 py-3.5">
@@ -201,7 +201,7 @@ export const UnitEconomicsPage: React.FC = () => {
                               <span
                                 className={`font-semibold ${
                                   m.status === 'HEALTHY'
-                                    ? 'text-emerald-700'
+                                    ? 'text-teal-700'
                                     : m.status === 'WARNING'
                                     ? 'text-amber-700'
                                     : 'text-rose-700'
@@ -209,13 +209,13 @@ export const UnitEconomicsPage: React.FC = () => {
                               >
                                 {actualMargin.toFixed(1)}%
                               </span>
-                              <span className="text-slate-400">target {targetMargin.toFixed(0)}%</span>
+                              <span className="text-zinc-400">target {targetMargin.toFixed(0)}%</span>
                             </div>
-                            <div className="relative h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div className="relative h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
                               <div
                                 className={`h-full rounded-full ${
                                   m.status === 'HEALTHY'
-                                    ? 'bg-emerald-600'
+                                    ? 'bg-teal-600'
                                     : m.status === 'WARNING'
                                     ? 'bg-amber-500'
                                     : 'bg-rose-500'
@@ -223,14 +223,14 @@ export const UnitEconomicsPage: React.FC = () => {
                                 style={{ width: `${Math.max(0, Math.min(100, actualMargin))}%` }}
                               />
                               <div
-                                className="absolute top-0 bottom-0 w-0.5 bg-slate-900/60"
+                                className="absolute top-0 bottom-0 w-0.5 bg-zinc-900/60"
                                 style={{ left: `${Math.min(100, targetMargin)}%` }}
                                 title={`Target ${targetMargin}%`}
                               />
                             </div>
                           </div>
                         ) : (
-                          <span className="text-slate-400">Internal Overhead</span>
+                          <span className="text-zinc-400">Internal Overhead</span>
                         )}
                       </td>
                       <td className="px-5 py-3.5 text-center font-sans">
@@ -247,8 +247,8 @@ export const UnitEconomicsPage: React.FC = () => {
 
       {/* Unit Cost Drivers */}
       <div>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
-          <Zap className="h-3.5 w-3.5 text-slate-400" />
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3 flex items-center gap-1.5">
+          <Zap className="h-3.5 w-3.5 text-zinc-400" />
           Unit Cost Efficiency
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -265,27 +265,27 @@ export const UnitEconomicsPage: React.FC = () => {
             return (
               <div
                 key={m.id || idx}
-                className="p-5 rounded-2xl border border-slate-200/90 bg-white flex flex-col justify-between shadow-2xs"
+                className="p-5 mo-card rounded-xl flex flex-col justify-between shadow-2xs"
               >
                 <div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-zinc-900">
                       {m.feature_name || 'Service Unit'}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 font-mono text-slate-600 border border-slate-200">
+                    <span className="px-2 py-0.5 rounded text-[10px] bg-zinc-100 font-mono text-zinc-600 border border-zinc-200">
                       {m.metric_type}
                     </span>
                   </div>
                   <div className="mt-3">
-                    <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                    <span className="text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
                       {costVal}
                     </span>
-                    <span className="text-xs text-slate-500 ml-1.5">
+                    <span className="text-xs text-zinc-500 ml-1.5">
                       / {m.unit_name === '1k_requests' ? '1k reqs' : m.unit_name === '1m_tokens' ? '1M tokens' : m.unit_name}
                     </span>
                   </div>
                 </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-500 font-mono">
                   <span>Cost: ${totalCost.toFixed(2)}</span>
                   <span>Volume: {totalVol.toLocaleString()}</span>
                 </div>

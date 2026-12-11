@@ -101,17 +101,17 @@ export const RootLayout: React.FC = () => {
   });
 
   const DOT_COLORS: Record<HealthTone, string> = {
-    healthy: 'bg-emerald-500',
+    healthy: 'bg-teal-500',
     degraded: 'bg-amber-500',
     error: 'bg-rose-500',
-    neutral: 'bg-slate-400',
+    neutral: 'bg-zinc-400',
   };
 
   const STATUS_PILL_STYLES: Record<HealthTone, string> = {
-    healthy: 'text-emerald-700 bg-emerald-50 border-emerald-200/80',
-    degraded: 'text-amber-700 bg-amber-50 border-amber-200/80',
-    error: 'text-rose-700 bg-rose-50 border-rose-200/80',
-    neutral: 'text-slate-600 bg-slate-100 border-slate-200',
+    healthy: 'text-teal-700 bg-teal-50/80 border-teal-200/80',
+    degraded: 'text-amber-700 bg-amber-50/80 border-amber-200/80',
+    error: 'text-rose-700 bg-rose-50/80 border-rose-200/80',
+    neutral: 'text-zinc-600 bg-zinc-100 border-zinc-200/80',
   };
 
   const navItems = [
@@ -126,22 +126,31 @@ export const RootLayout: React.FC = () => {
   const currentRoute = navItems.find((item) => item.path === location.pathname) || navItems[0];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200/90 select-none">
+    <div className="flex flex-col h-full bg-white border-r border-zinc-200/80 select-none">
       {/* Brand Header */}
-      <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200/80">
+      <div className="h-14 flex items-center justify-between px-4 border-b border-zinc-200/70">
         <Link to="/" className="flex items-center gap-2.5 group">
-          <div className="h-7 w-7 rounded-md bg-slate-900 flex items-center justify-center shadow-xs">
-            <span className="text-xs font-bold tracking-tight text-emerald-400 font-mono">M</span>
+          <div className="h-7 w-7 rounded-lg bg-zinc-950 flex items-center justify-center shadow-xs ring-1 ring-zinc-900/10">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                d="M3.5 14.5V5.5L8.25 10.5L12 6.5L16.5 11.5V14.5"
+                stroke="#2DD4BF"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="16.5" cy="5.5" r="1.75" fill="#14B8A6" />
+            </svg>
           </div>
           <div className="flex flex-col leading-tight">
-            <span className="font-semibold text-sm tracking-tight text-slate-900">MarginOps</span>
-            <span className="text-[10px] text-slate-500 font-medium">Cloud Margin Ledger</span>
+            <span className="font-semibold text-[13px] tracking-tight text-zinc-950">MarginOps</span>
+            <span className="text-[10px] text-zinc-400 font-medium">FinOps Intelligence</span>
           </div>
         </Link>
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden p-1 rounded-md text-slate-500 hover:bg-slate-100"
+          className="lg:hidden p-1 rounded-md text-zinc-500 hover:bg-zinc-100"
           aria-label="Close navigation"
         >
           <X className="h-4 w-4" />
@@ -150,8 +159,8 @@ export const RootLayout: React.FC = () => {
 
       {/* Primary Navigation */}
       <div className="px-3 pt-4 pb-2 flex-1 overflow-y-auto">
-        <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-          Workspace
+        <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+          Platform
         </p>
         <nav className="space-y-0.5">
           {navItems.map((item) => {
@@ -161,15 +170,18 @@ export const RootLayout: React.FC = () => {
               <Link
                 key={item.path}
                 to={item.path}
-                className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors ${
+                className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors ${
                   isActive
-                    ? 'bg-slate-100 text-slate-950 font-semibold'
-                    : 'text-slate-600 font-medium hover:text-slate-900 hover:bg-slate-50'
+                    ? 'bg-zinc-100/90 text-zinc-950 font-semibold'
+                    : 'text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-50'
                 }`}
               >
+                {isActive && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-teal-600" />
+                )}
                 <Icon
                   className={`h-4 w-4 shrink-0 transition-colors ${
-                    isActive ? 'text-emerald-700' : 'text-slate-400 group-hover:text-slate-700'
+                    isActive ? 'text-teal-600' : 'text-zinc-400 group-hover:text-zinc-700'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -180,42 +192,42 @@ export const RootLayout: React.FC = () => {
       </div>
 
       {/* Tenant Context & Session Footer */}
-      <div className="p-3 border-t border-slate-200/80 space-y-2.5 bg-slate-50/60">
-        <div className="bg-white border border-slate-200/90 rounded-lg p-2.5 space-y-1.5">
+      <div className="p-3 border-t border-zinc-200/70 space-y-2 bg-zinc-50/50">
+        <div className="px-2.5 py-2 rounded-lg bg-white border border-zinc-200/70 space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Ledger Audit</span>
+            <span className="text-zinc-500 font-medium truncate">
+              {kpi?.organization_name || 'Acme Cloud AI'}
+            </span>
             <span
-              className={`inline-flex items-center gap-1 font-mono font-semibold ${
+              className={`inline-flex items-center gap-1 font-mono text-[10px] font-medium ${
                 reconciliation.tone === 'healthy'
-                  ? 'text-emerald-700'
+                  ? 'text-teal-700'
                   : reconciliation.tone === 'error'
                   ? 'text-rose-700'
-                  : 'text-slate-600'
+                  : 'text-zinc-500'
               }`}
             >
               {reconciliation.tone === 'healthy' ? (
-                <CheckCircle2 className="h-3 w-3" />
+                <CheckCircle2 className="h-2.5 w-2.5" />
               ) : reconciliation.tone !== 'neutral' ? (
-                <AlertTriangle className="h-3 w-3" />
+                <AlertTriangle className="h-2.5 w-2.5" />
               ) : null}
               {reconciliation.label}
             </span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-            <span className="truncate font-medium text-slate-700">
-              {kpi?.organization_name || 'Acme Cloud AI'}
-            </span>
-            <span className="font-mono text-[10px] text-slate-400">AWS · GCP · AZ</span>
+          <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+            <span>Multi-cloud ledger</span>
+            <span>AWS · GCP · AZ</span>
           </div>
         </div>
 
         <button
           type="button"
           onClick={() => setAuthModalOpen(true)}
-          className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white border border-transparent hover:border-slate-200 text-xs transition text-left group"
+          className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white border border-transparent hover:border-zinc-200/80 text-xs transition text-left group"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-7 w-7 rounded-full bg-slate-900 flex items-center justify-center text-white font-semibold text-[11px] shrink-0">
+            <div className="h-7 w-7 rounded-full bg-zinc-900 flex items-center justify-center text-white font-semibold text-[11px] shrink-0">
               {currentUser
                 ? currentUser.full_name
                     .split(' ')
@@ -225,22 +237,22 @@ export const RootLayout: React.FC = () => {
                 : 'NR'}
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-xs font-semibold text-slate-800 truncate">
-                {currentUser ? currentUser.full_name : 'Naga Rishita'}
+              <span className="text-xs font-semibold text-zinc-900 truncate">
+                {currentUser ? currentUser.full_name : 'Workspace Admin'}
               </span>
-              <span className="text-[10px] text-slate-500 truncate font-mono">
-                {currentUser ? currentUser.role : 'Sign In / Switch Role'}
+              <span className="text-[10px] text-zinc-500 truncate font-mono">
+                {currentUser ? currentUser.role : 'Sign in or switch role'}
               </span>
             </div>
           </div>
-          <KeyRound className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-700 shrink-0" />
+          <KeyRound className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-700 shrink-0" />
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="flex h-screen bg-[#F6F7F9] text-slate-900 overflow-hidden">
+    <div className="flex h-screen bg-[#f7f8fa] text-zinc-950 overflow-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-60 shrink-0">{sidebarContent}</aside>
 
@@ -248,7 +260,7 @@ export const RootLayout: React.FC = () => {
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs"
+            className="fixed inset-0 bg-zinc-950/30 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
           />
           <aside className="relative w-64 max-w-[80vw] h-full shadow-xl z-10">
@@ -260,30 +272,33 @@ export const RootLayout: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Top Utility Header */}
-        <header className="h-14 border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between bg-white/90 backdrop-blur-sm shrink-0">
+        <header className="h-14 border-b border-zinc-200/75 px-4 sm:px-8 flex items-center justify-between bg-white/90 backdrop-blur-sm shrink-0">
           <div className="flex items-center gap-3 text-xs">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+              className="lg:hidden p-1.5 rounded-md border border-zinc-200 text-zinc-600 hover:bg-zinc-50"
               aria-label="Open navigation"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-2">
-              <span className="text-slate-400 font-medium hidden sm:inline">MarginOps</span>
-              <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-semibold text-slate-800 text-[13px]">{currentRoute.label}</span>
+              <span className="text-zinc-400 font-medium hidden sm:inline">MarginOps</span>
+              <span className="text-zinc-300 hidden sm:inline">/</span>
+              <span className="font-semibold text-zinc-900 text-[13px]">{currentRoute.label}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+          <div className="flex items-center gap-2">
+            <div
+              title={engineStream.label}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 border border-zinc-200/80 text-[11px] text-zinc-600"
+            >
               <span className={`h-1.5 w-1.5 rounded-full ${DOT_COLORS[engineStream.tone]}`} />
               <span className="font-medium">{engineStream.label}</span>
             </div>
             <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-medium ${STATUS_PILL_STYLES[reconciliation.tone]}`}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono font-medium ${STATUS_PILL_STYLES[reconciliation.tone]}`}
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>
@@ -299,8 +314,10 @@ export const RootLayout: React.FC = () => {
         <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
           <Suspense
             fallback={
-              <div className="flex items-center justify-center h-64 text-xs font-mono text-slate-500">
-                Loading view...
+              <div className="max-w-6xl mx-auto space-y-5 pt-2">
+                <div className="mo-skeleton h-7 w-48" />
+                <div className="mo-skeleton h-28 w-full rounded-xl" />
+                <div className="mo-skeleton h-72 w-full rounded-xl" />
               </div>
             }
           >

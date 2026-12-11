@@ -4,12 +4,13 @@ import type { DailySpendPoint } from '@/types/api';
 interface SpendTrendChartProps {
   data: DailySpendPoint[];
   height?: number;
-  accentColor?: string;
+  dailyBudgetUsd?: number;
 }
 
 export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
   data,
   height = 230,
+  dailyBudgetUsd,
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -18,13 +19,17 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
     const width = 760;
     const padLeft = 56;
     const padRight = 16;
-    const padTop = 16;
+    const padTop = 18;
     const padBottom = 28;
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
 
     const values = data.map((d) => Math.max(0, Number(d.total)));
-    const rawMax = Math.max(...values, 10);
+    const budgetCap =
+      dailyBudgetUsd !== undefined && Number.isFinite(dailyBudgetUsd) && dailyBudgetUsd > 0
+        ? dailyBudgetUsd
+        : null;
+    const rawMax = Math.max(...values, budgetCap ?? 0, 10);
     const maxVal = Math.ceil((rawMax * 1.12) / 10) * 10;
 
     const coords = data.map((d, i) => {
@@ -37,7 +42,6 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
       return { x, y, val, point: d };
     });
 
-    // Smooth cubic bezier spline path
     const buildLinePath = () => {
       if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
       let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
@@ -53,6 +57,9 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
     const linePath = buildLinePath();
     const baselineY = padTop + plotH;
     const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L ${coords[0].x.toFixed(1)} ${baselineY} Z`;
+
+    const budgetY =
+      budgetCap !== null ? padTop + plotH - (budgetCap / maxVal) * plotH : null;
 
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
       y: padTop + plotH - ratio * plotH,
@@ -75,14 +82,16 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
       coords,
       linePath,
       areaPath,
+      budgetCap,
+      budgetY,
       yTicks,
       xLabelIndices,
     };
-  }, [data, height]);
+  }, [data, height, dailyBudgetUsd]);
 
   if (!chart) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-400">
+      <div className="h-56 flex items-center justify-center text-xs text-zinc-400">
         No daily spend telemetry available.
       </div>
     );
@@ -92,141 +101,191 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
   const gradId = 'spendAreaGrad';
 
   return (
-    <div className="relative w-full select-none">
-      <svg
-        viewBox={`0 0 ${chart.width} ${chart.height}`}
-        className="w-full h-auto overflow-visible"
-        onMouseLeave={() => setHoverIdx(null)}
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0f766e" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#0f766e" stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-
-        {/* Horizontal Gridlines & Y Labels */}
-        {chart.yTicks.map((t, i) => (
-          <g key={i}>
-            <line
-              x1={chart.padLeft}
-              x2={chart.width - 16}
-              y1={t.y}
-              y2={t.y}
-              stroke="#e2e8f0"
-              strokeWidth="1"
-              strokeDasharray={i === 0 ? undefined : '3 3'}
-            />
-            <text
-              x={chart.padLeft - 10}
-              y={t.y + 3.5}
-              textAnchor="end"
-              className="fill-slate-400 text-[10px] font-mono"
-            >
-              {t.label}
-            </text>
-          </g>
-        ))}
-
-        {/* Area & Spline */}
-        <path d={chart.areaPath} fill={`url(#${gradId})`} />
-        <path
-          d={chart.linePath}
-          fill="none"
-          stroke="#0f766e"
-          strokeWidth="2.25"
-          strokeLinecap="round"
-        />
-
-        {/* X Axis Date Labels */}
-        {chart.xLabelIndices.map((idx) => {
-          const item = chart.coords[idx];
-          if (!item) return null;
-          return (
-            <text
-              key={idx}
-              x={item.x}
-              y={chart.height - 6}
-              textAnchor={
-                idx === 0 ? 'start' : idx === chart.coords.length - 1 ? 'end' : 'middle'
-              }
-              className="fill-slate-400 text-[10px] font-mono"
-            >
-              {item.point.date.slice(5)}
-            </text>
-          );
-        })}
-
-        {/* Hover Crosshair & Active Point */}
-        {active && (
-          <g>
-            <line
-              x1={active.x}
-              x2={active.x}
-              y1={chart.padTop}
-              y2={chart.baselineY}
-              stroke="#94a3b8"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-            <circle cx={active.x} cy={active.y} r="6" fill="#0f766e" fillOpacity="0.16" />
-            <circle cx={active.x} cy={active.y} r="3.5" fill="#0f766e" stroke="#ffffff" strokeWidth="1.5" />
-          </g>
-        )}
-
-        {/* Invisible Hover Columns */}
-        {chart.coords.map((c, idx) => {
-          const sliceW = chart.plotW / Math.max(chart.coords.length, 1);
-          return (
-            <rect
-              key={idx}
-              x={c.x - sliceW / 2}
-              y={chart.padTop}
-              width={Math.max(sliceW, 8)}
-              height={chart.plotH}
-              fill="transparent"
-              className="cursor-crosshair"
-              onMouseEnter={() => setHoverIdx(idx)}
-            />
-          );
-        })}
-      </svg>
-
-      {/* Floating Tooltip Card */}
-      {active && (
-        <div
-          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
-          style={{
-            left: `${Math.min(72, Math.max(8, (active.x / chart.width) * 100 - 10))}%`,
-          }}
-        >
-          <div className="font-semibold text-slate-900 mb-1">{active.point.date}</div>
-          <div className="flex items-center justify-between gap-4 text-slate-800 font-semibold">
-            <span>Total</span>
-            <span>${active.val.toFixed(2)}</span>
-          </div>
-          <div className="mt-1 pt-1 border-t border-slate-100 space-y-0.5 text-[10px] text-slate-500">
-            <div className="flex justify-between gap-3">
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> AWS
-              </span>
-              <span>${Number(active.point.AWS).toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" /> GCP
-              </span>
-              <span>${Number(active.point.GCP).toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Azure
-              </span>
-              <span>${Number(active.point.Azure).toFixed(2)}</span>
-            </div>
-          </div>
+    <div className="space-y-2.5 select-none">
+      {/* Inline Micro-Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+            <span className="h-2 w-2 rounded-full bg-[#0d9488]" /> Total Spend
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> AWS
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-blue-600" /> GCP
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Azure
+          </span>
         </div>
-      )}
+        {chart.budgetCap !== null && (
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+            <span className="w-3 border-t border-dashed border-rose-500/80" />
+            Daily target ${chart.budgetCap.toFixed(0)}/d
+          </span>
+        )}
+      </div>
+
+      <div className="relative w-full">
+        <svg
+          viewBox={`0 0 ${chart.width} ${chart.height}`}
+          className="w-full h-auto overflow-visible"
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0d9488" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="#0d9488" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
+
+          {/* Horizontal Gridlines & Y Labels */}
+          {chart.yTicks.map((t, i) => (
+            <g key={i}>
+              <line
+                x1={chart.padLeft}
+                x2={chart.width - 16}
+                y1={t.y}
+                y2={t.y}
+                stroke="#e4e4e7"
+                strokeWidth="1"
+                strokeDasharray={i === 0 ? undefined : '3 3'}
+              />
+              <text
+                x={chart.padLeft - 10}
+                y={t.y + 3.5}
+                textAnchor="end"
+                className="fill-zinc-400 text-[10px] font-mono"
+              >
+                {t.label}
+              </text>
+            </g>
+          ))}
+
+          {/* Daily Budget Cap Reference Line */}
+          {chart.budgetY !== null && chart.budgetCap !== null && (
+            <g>
+              <line
+                x1={chart.padLeft}
+                x2={chart.width - 16}
+                y1={chart.budgetY}
+                y2={chart.budgetY}
+                stroke="#e11d48"
+                strokeOpacity="0.55"
+                strokeWidth="1.25"
+                strokeDasharray="4 4"
+              />
+              <text
+                x={chart.width - 18}
+                y={chart.budgetY - 4}
+                textAnchor="end"
+                className="fill-rose-600/80 text-[9px] font-mono font-semibold"
+              >
+                ${chart.budgetCap.toFixed(0)}/d cap
+              </text>
+            </g>
+          )}
+
+          {/* Area & Spline */}
+          <path d={chart.areaPath} fill={`url(#${gradId})`} />
+          <path
+            d={chart.linePath}
+            fill="none"
+            stroke="#0d9488"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+          />
+
+          {/* X Axis Date Labels */}
+          {chart.xLabelIndices.map((idx) => {
+            const item = chart.coords[idx];
+            if (!item) return null;
+            return (
+              <text
+                key={idx}
+                x={item.x}
+                y={chart.height - 6}
+                textAnchor={
+                  idx === 0 ? 'start' : idx === chart.coords.length - 1 ? 'end' : 'middle'
+                }
+                className="fill-zinc-400 text-[10px] font-mono"
+              >
+                {item.point.date.slice(5)}
+              </text>
+            );
+          })}
+
+          {/* Hover Crosshair & Active Point */}
+          {active && (
+            <g>
+              <line
+                x1={active.x}
+                x2={active.x}
+                y1={chart.padTop}
+                y2={chart.baselineY}
+                stroke="#a1a1aa"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+              />
+              <circle cx={active.x} cy={active.y} r="6" fill="#0d9488" fillOpacity="0.18" />
+              <circle cx={active.x} cy={active.y} r="3.5" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+            </g>
+          )}
+
+          {/* Invisible Hover Columns */}
+          {chart.coords.map((c, idx) => {
+            const sliceW = chart.plotW / Math.max(chart.coords.length, 1);
+            return (
+              <rect
+                key={idx}
+                x={c.x - sliceW / 2}
+                y={chart.padTop}
+                width={Math.max(sliceW, 8)}
+                height={chart.plotH}
+                fill="transparent"
+                className="cursor-crosshair"
+                onMouseEnter={() => setHoverIdx(idx)}
+              />
+            );
+          })}
+        </svg>
+
+        {/* Floating Tooltip Card */}
+        {active && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
+            style={{
+              left: `${Math.min(72, Math.max(8, (active.x / chart.width) * 100 - 10))}%`,
+            }}
+          >
+            <div className="font-semibold text-zinc-950 mb-1">{active.point.date}</div>
+            <div className="flex items-center justify-between gap-4 text-zinc-900 font-semibold">
+              <span>Total</span>
+              <span>${active.val.toFixed(2)}</span>
+            </div>
+            <div className="mt-1 pt-1 border-t border-zinc-100 space-y-0.5 text-[10px] text-zinc-500">
+              <div className="flex justify-between gap-3">
+                <span className="flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> AWS
+                </span>
+                <span>${Number(active.point.AWS).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600" /> GCP
+                </span>
+                <span>${Number(active.point.GCP).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Azure
+                </span>
+                <span>${Number(active.point.Azure).toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

@@ -84,7 +84,7 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
 
   if (!chart) {
     return (
-      <div className="h-52 flex items-center justify-center text-xs text-slate-400">
+      <div className="h-52 flex items-center justify-center text-xs text-zinc-400">
         Forecast telemetry unavailable.
       </div>
     );
@@ -106,7 +106,7 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x2={chart.width - 16}
               y1={t.y}
               y2={t.y}
-              stroke="#e2e8f0"
+              stroke="#e4e4e7"
               strokeWidth="1"
               strokeDasharray={i === 0 ? undefined : '3 3'}
             />
@@ -114,7 +114,7 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x={chart.padLeft - 10}
               y={t.y + 3.5}
               textAnchor="end"
-              className="fill-slate-400 text-[10px] font-mono"
+              className="fill-zinc-400 text-[10px] font-mono"
             >
               {t.label}
             </text>
@@ -122,14 +122,14 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
         ))}
 
         {/* Shaded Confidence Bands */}
-        <path d={chart.band95Path} fill="#0f766e" fillOpacity="0.08" />
-        <path d={chart.band80Path} fill="#0f766e" fillOpacity="0.14" />
+        <path d={chart.band95Path} fill="#0d9488" fillOpacity="0.08" />
+        <path d={chart.band80Path} fill="#0d9488" fillOpacity="0.15" />
 
         {/* Projected Spend Trend Line */}
         <path
           d={chart.predLinePath}
           fill="none"
-          stroke="#0f766e"
+          stroke="#0d9488"
           strokeWidth="2.25"
           strokeLinecap="round"
         />
@@ -145,7 +145,7 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               textAnchor={
                 idx === 0 ? 'start' : idx === chart.coords.length - 1 ? 'end' : 'middle'
               }
-              className="fill-slate-400 text-[10px] font-mono"
+              className="fill-zinc-400 text-[10px] font-mono"
             >
               {item.point.forecast_date.slice(5)}
             </text>
@@ -159,12 +159,12 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x2={active.x}
               y1={chart.padTop}
               y2={chart.baselineY}
-              stroke="#94a3b8"
+              stroke="#a1a1aa"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={active.x} cy={active.yPred} r="6" fill="#0f766e" fillOpacity="0.18" />
-            <circle cx={active.x} cy={active.yPred} r="3.5" fill="#0f766e" stroke="#ffffff" strokeWidth="1.5" />
+            <circle cx={active.x} cy={active.yPred} r="6" fill="#0d9488" fillOpacity="0.18" />
+            <circle cx={active.x} cy={active.yPred} r="3.5" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
           </g>
         )}
 
@@ -187,17 +187,17 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
 
       {active && (
         <div
-          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
+          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
           style={{
             left: `${Math.min(70, Math.max(8, (active.x / chart.width) * 100 - 10))}%`,
           }}
         >
-          <div className="font-semibold text-slate-900 mb-1">{active.point.forecast_date}</div>
-          <div className="flex justify-between gap-4 text-emerald-800 font-semibold">
+          <div className="font-semibold text-zinc-950 mb-1">{active.point.forecast_date}</div>
+          <div className="flex justify-between gap-4 text-teal-700 font-semibold">
             <span>Projected</span>
             <span>${Number(active.point.predicted_amount).toFixed(2)}</span>
           </div>
-          <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-500 space-y-0.5">
+          <div className="mt-1 pt-1 border-t border-zinc-100 text-[10px] text-zinc-500 space-y-0.5">
             <div>
               80% Band: ${Number(active.point.lower_bound_80).toFixed(0)} – $
               {Number(active.point.upper_bound_80).toFixed(0)}
