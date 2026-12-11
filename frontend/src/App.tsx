@@ -1,32 +1,26 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, lazy } from 'react';
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootLayout } from '@/layouts/RootLayout';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
-const DashboardPage = lazy(() =>
+const DashboardPage = React.lazy(() =>
   import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
-const CostExplorerPage = lazy(() =>
+const CostExplorerPage = React.lazy(() =>
   import('@/pages/CostExplorerPage').then((m) => ({ default: m.CostExplorerPage }))
 );
-const UnitEconomicsPage = lazy(() =>
+const UnitEconomicsPage = React.lazy(() =>
   import('@/pages/UnitEconomicsPage').then((m) => ({ default: m.UnitEconomicsPage }))
 );
-const AnomaliesPage = lazy(() =>
+const AnomaliesPage = React.lazy(() =>
   import('@/pages/AnomaliesPage').then((m) => ({ default: m.AnomaliesPage }))
 );
-const InvestigatorPage = lazy(() =>
+const InvestigatorPage = React.lazy(() =>
   import('@/pages/InvestigatorPage').then((m) => ({ default: m.InvestigatorPage }))
 );
-const OperationsPage = lazy(() =>
+const OperationsPage = React.lazy(() =>
   import('@/pages/OperationsPage').then((m) => ({ default: m.OperationsPage }))
-);
-
-const RouteLoadingFallback: React.FC = () => (
-  <div className="flex items-center justify-center h-64 text-xs font-mono text-zinc-400">
-    Loading MarginOps module...
-  </div>
 );
 
 interface ErrorBoundaryProps {
@@ -54,19 +48,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#090a0f] flex items-center justify-center p-6 text-zinc-100 font-sans">
-          <div className="bg-[#0e1017] border border-zinc-800 rounded-xl max-w-md w-full p-6 text-center space-y-4 shadow-xl">
-            <div className="h-10 w-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mx-auto">
+        <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center p-6 text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 text-center space-y-4 shadow-sm">
+            <div className="h-10 w-10 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-100">Rendering Resilience Boundary</h2>
-              <p className="text-xs text-zinc-400 mt-1">
-                A transient rendering error occurred in this view. The rest of the platform remains operational.
+              <h2 className="text-sm font-semibold text-slate-900">Unable to display this view</h2>
+              <p className="text-xs text-slate-600 mt-1">
+                A rendering error occurred. Reload the view to recover cleanly.
               </p>
             </div>
             {this.state.error && (
-              <div className="p-3 rounded-lg bg-black/50 border border-zinc-800 text-[11px] font-mono text-zinc-400 text-left overflow-x-auto">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600 text-left overflow-x-auto">
                 {this.state.error.message}
               </div>
             )}
@@ -75,7 +69,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 this.setState({ hasError: false });
                 window.location.reload();
               }}
-              className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 inline-flex items-center gap-2 transition"
+              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white inline-flex items-center gap-2 transition"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Reload View
@@ -97,12 +91,18 @@ const queryClient = new QueryClient({
   },
 });
 
+const RouteLoadingFallback: React.FC = () => (
+  <div className="flex items-center justify-center h-64 text-xs font-mono text-slate-500">
+    Loading view...
+  </div>
+);
+
 export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <Suspense fallback={<RouteLoadingFallback />}>
+          <React.Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<RootLayout />}>
                 <Route index element={<DashboardPage />} />
@@ -114,7 +114,7 @@ export const App: React.FC = () => {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
-          </Suspense>
+          </React.Suspense>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

@@ -15,7 +15,6 @@ import {
   getTelemetryWebSocketUrl,
 } from '@/services/api';
 import {
-  Layers,
   LayoutDashboard,
   BarChart3,
   TrendingUp,
@@ -26,6 +25,8 @@ import {
   AlertTriangle,
   Sliders,
   KeyRound,
+  Menu,
+  X,
 } from 'lucide-react';
 import { AuthModal } from '@/components/AuthModal';
 import type { UserProfile } from '@/types/api';
@@ -33,6 +34,7 @@ import type { UserProfile } from '@/types/api';
 export const RootLayout: React.FC = () => {
   const location = useLocation();
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
 
@@ -43,6 +45,10 @@ export const RootLayout: React.FC = () => {
         .catch(() => setCurrentUser(null));
     }
   }, []);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   useEffect(() => {
     const wsUrl = getTelemetryWebSocketUrl();
@@ -84,6 +90,7 @@ export const RootLayout: React.FC = () => {
     data: health,
     isLoading: healthLoading,
     isError: healthError,
+    persistedToDb: kpi?.persisted_to_db,
   });
   const engineStream = buildEngineStreamBadge(infra, wsConnected);
   const reconciliation = buildReconciliationStatus({
@@ -94,168 +101,206 @@ export const RootLayout: React.FC = () => {
   });
 
   const DOT_COLORS: Record<HealthTone, string> = {
-    healthy: 'bg-emerald-400',
-    degraded: 'bg-amber-400',
-    error: 'bg-rose-400',
-    neutral: 'bg-zinc-400',
+    healthy: 'bg-emerald-500',
+    degraded: 'bg-amber-500',
+    error: 'bg-rose-500',
+    neutral: 'bg-slate-400',
   };
 
-  const STATUS_TEXT_COLORS: Record<HealthTone, string> = {
-    healthy: 'text-emerald-400',
-    degraded: 'text-amber-400',
-    error: 'text-rose-400',
-    neutral: 'text-zinc-400',
+  const STATUS_PILL_STYLES: Record<HealthTone, string> = {
+    healthy: 'text-emerald-700 bg-emerald-50 border-emerald-200/80',
+    degraded: 'text-amber-700 bg-amber-50 border-amber-200/80',
+    error: 'text-rose-700 bg-rose-50 border-rose-200/80',
+    neutral: 'text-slate-600 bg-slate-100 border-slate-200',
   };
 
   const navItems = [
     { label: 'Overview', path: '/', icon: LayoutDashboard },
     { label: 'Cost Explorer', path: '/explorer', icon: BarChart3 },
     { label: 'Unit Economics', path: '/unit-economics', icon: TrendingUp },
-    { label: 'Anomalies & Radar', path: '/anomalies', icon: AlertCircle },
+    { label: 'Anomalies & Forecast', path: '/anomalies', icon: AlertCircle },
     { label: 'AI Investigator', path: '/investigator', icon: Bot },
-    { label: 'Operations', path: '/operations', icon: Sliders },
+    { label: 'Operations & Billing', path: '/operations', icon: Sliders },
   ];
 
   const currentRoute = navItems.find((item) => item.path === location.pathname) || navItems[0];
 
-  return (
-    <div className="flex h-screen bg-[#090a0f] text-zinc-100 overflow-hidden font-sans selection:bg-zinc-800">
-      {/* Enterprise Minimalist Sidebar */}
-      <aside className="w-64 border-r border-zinc-800/80 bg-[#0d0e15] flex flex-col shrink-0 select-none">
-        {/* Workspace Brand Header */}
-        <div className="h-16 flex items-center justify-between px-5 border-b border-zinc-800/80">
-          <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-lg bg-zinc-800/90 border border-zinc-700/60 flex items-center justify-center text-zinc-200 shadow-sm">
-              <Layers className="h-4 w-4 text-zinc-200" />
-            </div>
-            <div className="flex flex-col">
-              <span className="font-semibold text-sm tracking-tight text-zinc-100">
-                MarginOps
-              </span>
-              <span className="text-[10px] text-zinc-400 font-medium tracking-wide uppercase">
-                Cloud Margin Intelligence
-              </span>
-            </div>
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-white border-r border-slate-200/90 select-none">
+      {/* Brand Header */}
+      <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200/80">
+        <Link to="/" className="flex items-center gap-2.5 group">
+          <div className="h-7 w-7 rounded-md bg-slate-900 flex items-center justify-center shadow-xs">
+            <span className="text-xs font-bold tracking-tight text-emerald-400 font-mono">M</span>
           </div>
-          <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-zinc-800/80 text-zinc-400 border border-zinc-700/40">
-            v1.0
-          </span>
-        </div>
+          <div className="flex flex-col leading-tight">
+            <span className="font-semibold text-sm tracking-tight text-slate-900">MarginOps</span>
+            <span className="text-[10px] text-slate-500 font-medium">Cloud Margin Ledger</span>
+          </div>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="lg:hidden p-1 rounded-md text-slate-500 hover:bg-slate-100"
+          aria-label="Close navigation"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        {/* Primary Navigation */}
-        <div className="px-3 pt-4 pb-2">
-          <p className="px-3 text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
-            Intelligence Platform
-          </p>
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = location.pathname === item.path;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className={`group flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-zinc-800/90 text-zinc-100 shadow-sm border border-zinc-700/60'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+      {/* Primary Navigation */}
+      <div className="px-3 pt-4 pb-2 flex-1 overflow-y-auto">
+        <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+          Workspace
+        </p>
+        <nav className="space-y-0.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = location.pathname === item.path;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors ${
+                  isActive
+                    ? 'bg-slate-100 text-slate-950 font-semibold'
+                    : 'text-slate-600 font-medium hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive ? 'text-emerald-700' : 'text-slate-400 group-hover:text-slate-700'
                   }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Icon className={`h-4 w-4 transition-colors ${isActive ? 'text-zinc-100' : 'text-zinc-400 group-hover:text-zinc-300'}`} />
-                    <span>{item.label}</span>
-                  </div>
-                  {isActive && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
+                />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Tenant Context & Session Footer */}
+      <div className="p-3 border-t border-slate-200/80 space-y-2.5 bg-slate-50/60">
+        <div className="bg-white border border-slate-200/90 rounded-lg p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Ledger Audit</span>
+            <span
+              className={`inline-flex items-center gap-1 font-mono font-semibold ${
+                reconciliation.tone === 'healthy'
+                  ? 'text-emerald-700'
+                  : reconciliation.tone === 'error'
+                  ? 'text-rose-700'
+                  : 'text-slate-600'
+              }`}
+            >
+              {reconciliation.tone === 'healthy' ? (
+                <CheckCircle2 className="h-3 w-3" />
+              ) : reconciliation.tone !== 'neutral' ? (
+                <AlertTriangle className="h-3 w-3" />
+              ) : null}
+              {reconciliation.label}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+            <span className="truncate font-medium text-slate-700">
+              {kpi?.organization_name || 'Acme Cloud AI'}
+            </span>
+            <span className="font-mono text-[10px] text-slate-400">AWS · GCP · AZ</span>
+          </div>
         </div>
 
-        {/* Multi-Tenant Context Box */}
-        <div className="mt-auto p-4 border-t border-zinc-800/80 space-y-3">
-          <div className="bg-[#12141e] border border-zinc-800/90 rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400 font-medium">Reconciliation</span>
-              <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-medium ${STATUS_TEXT_COLORS[reconciliation.tone]}`}>
-                {reconciliation.tone === 'healthy' ? (
-                  <CheckCircle2 className="h-3 w-3" />
-                ) : reconciliation.tone !== 'neutral' ? (
-                  <AlertTriangle className="h-3 w-3" />
-                ) : null}
-                {reconciliation.label}
+        <button
+          type="button"
+          onClick={() => setAuthModalOpen(true)}
+          className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white border border-transparent hover:border-slate-200 text-xs transition text-left group"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-7 w-7 rounded-full bg-slate-900 flex items-center justify-center text-white font-semibold text-[11px] shrink-0">
+              {currentUser
+                ? currentUser.full_name
+                    .split(' ')
+                    .map((p) => p[0])
+                    .join('')
+                    .slice(0, 2)
+                : 'NR'}
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-semibold text-slate-800 truncate">
+                {currentUser ? currentUser.full_name : 'Naga Rishita'}
+              </span>
+              <span className="text-[10px] text-slate-500 truncate font-mono">
+                {currentUser ? currentUser.role : 'Sign In / Switch Role'}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/60">
-              <span className="truncate">{kpi?.organization_name || 'Acme Cloud AI'}</span>
-              <span className="font-mono text-zinc-400">AWS • GCP • AZ</span>
-            </div>
           </div>
+          <KeyRound className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-700 shrink-0" />
+        </button>
+      </div>
+    </div>
+  );
 
-          {/* User Profile & RBAC Session Bar */}
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className="w-full flex items-center justify-between pt-2 text-xs text-zinc-300 hover:text-white transition text-left group"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-7 w-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-200 font-semibold text-[11px] shrink-0">
-                {currentUser
-                  ? currentUser.full_name
-                      .split(' ')
-                      .map((p) => p[0])
-                      .join('')
-                      .slice(0, 2)
-                  : 'NR'}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-medium text-zinc-200 truncate">
-                  {currentUser ? currentUser.full_name : 'Naga Rishita'}
-                </span>
-                <span className="text-[10px] text-zinc-400 truncate font-mono">
-                  {currentUser ? currentUser.role : 'Sign In / Switch Role'}
-                </span>
-              </div>
-            </div>
-            <KeyRound className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-200 shrink-0" />
-          </button>
+  return (
+    <div className="flex h-screen bg-[#F6F7F9] text-slate-900 overflow-hidden">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-60 shrink-0">{sidebarContent}</aside>
+
+      {/* Mobile Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full shadow-xl z-10">
+            {sidebarContent}
+          </aside>
         </div>
-      </aside>
+      )}
 
-      {/* Main Content Viewport */}
-      <div className="flex-1 flex flex-col overflow-hidden bg-[#090a0f]">
-        {/* Executive Top App Bar */}
-        <header className="h-16 border-b border-zinc-800/80 px-8 flex items-center justify-between bg-[#0d0e15]/60 backdrop-blur-sm shrink-0">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-zinc-400">Platform</span>
-            <span className="text-zinc-400">/</span>
-            <span className="font-medium text-zinc-200">{currentRoute.label}</span>
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* Top Utility Header */}
+        <header className="h-14 border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between bg-white/90 backdrop-blur-sm shrink-0">
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400 font-medium hidden sm:inline">MarginOps</span>
+              <span className="text-slate-300 hidden sm:inline">/</span>
+              <span className="font-semibold text-slate-800 text-[13px]">{currentRoute.label}</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
-              <span className={`h-1.5 w-1.5 rounded-full ${DOT_COLORS[engineStream.tone]}`}></span>
+          <div className="flex items-center gap-2.5">
+            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+              <span className={`h-1.5 w-1.5 rounded-full ${DOT_COLORS[engineStream.tone]}`} />
               <span className="font-medium">{engineStream.label}</span>
             </div>
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/60 border border-zinc-800/80 text-[11px] font-mono ${STATUS_TEXT_COLORS[reconciliation.tone]}`}>
+            <div
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-medium ${STATUS_PILL_STYLES[reconciliation.tone]}`}
+            >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>
                 {reconciliation.tone === 'healthy'
-                  ? `Ledger Reconciled (${reconciliation.label})`
-                  : `Ledger ${reconciliation.label}`}
+                  ? `Reconciled (${reconciliation.label})`
+                  : reconciliation.label}
               </span>
             </div>
           </div>
         </header>
 
-        {/* Scrollable View Content */}
-        <main className="flex-1 p-8 overflow-y-auto">
+        {/* Scrollable Page Viewport */}
+        <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
           <Suspense
             fallback={
-              <div className="flex items-center justify-center h-64 text-xs font-mono text-zinc-400">
-                Loading MarginOps module...
+              <div className="flex items-center justify-center h-64 text-xs font-mono text-slate-500">
+                Loading view...
               </div>
             }
           >
