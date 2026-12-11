@@ -7,9 +7,12 @@ import type {
   BillingPlan,
   BudgetConfig,
   CacheStats,
+  CloudConnector,
+  CloudConnectorsResponse,
   CostAttributionSummary,
   CostExplorerResponse,
   CronJobStatus,
+  GitOpsPrResult,
   HealthResponse,
   ImportBatchesResponse,
   InvestigationReport,
@@ -236,6 +239,7 @@ export async function registerUserAccount(payload: {
   password: string;
   full_name: string;
   role?: 'FINOPS_ADMIN' | 'FINOPS_ENGINEER' | 'FINANCE_VIEWER';
+  organization_name?: string;
 }): Promise<UserProfile> {
   const response = await apiClient.post<UserProfile>('/auth/register', payload);
   return response.data;
@@ -469,5 +473,44 @@ export async function updateMonthlyBudget(payload: {
 
 export async function fetchImportBatches(): Promise<ImportBatchesResponse> {
   const response = await apiClient.get<ImportBatchesResponse>('/costs/batches');
+  return response.data;
+}
+
+// Multi-Cloud Billing Connectors & GitOps PR Dispatch
+export async function fetchCloudConnectors(): Promise<CloudConnectorsResponse> {
+  const response = await apiClient.get<CloudConnectorsResponse>('/connectors');
+  return response.data;
+}
+
+export async function createCloudConnector(payload: {
+  provider: 'AWS' | 'GCP' | 'AZURE';
+  name: string;
+  account_identifier: string;
+  environment?: 'production' | 'staging' | 'sandbox';
+  role_arn_or_dataset: string;
+  bucket_or_export_path?: string;
+}): Promise<CloudConnector> {
+  const response = await apiClient.post<CloudConnector>('/connectors', payload);
+  return response.data;
+}
+
+export async function syncCloudConnector(connectorId: string): Promise<{
+  connector: CloudConnector;
+  synced_rows: number;
+  ingested_amount_usd: number;
+  reconciled: boolean;
+}> {
+  const response = await apiClient.post(`/connectors/${connectorId}/sync`);
+  return response.data;
+}
+
+export async function deleteCloudConnector(connectorId: string): Promise<void> {
+  await apiClient.delete(`/connectors/${connectorId}`);
+}
+
+export async function dispatchInvestigationPr(investigationId: string): Promise<GitOpsPrResult> {
+  const response = await apiClient.post<GitOpsPrResult>(
+    `/investigations/${investigationId}/dispatch-pr`
+  );
   return response.data;
 }

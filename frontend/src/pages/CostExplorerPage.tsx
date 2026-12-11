@@ -539,7 +539,7 @@ export const CostExplorerPage: React.FC = () => {
                       {batch.source_filename}
                     </td>
                     <td className="px-4 py-3 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {batch.file_hash.slice(0, 16)}â€¦
+                      {batch.file_hash.slice(0, 16)}…
                     </td>
                     <td className="px-4 py-3 font-sans">
                       <span

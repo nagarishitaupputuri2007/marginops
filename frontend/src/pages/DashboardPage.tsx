@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import {
   API_BASE_URL,
   fetchAnomalies,
+  fetchCloudConnectors,
   fetchCostExplorer,
   fetchHealth,
   fetchKpiSummary,
@@ -23,6 +24,8 @@ import {
   Pencil,
   RefreshCw,
   TrendingDown,
+  X,
+  Cloud,
 } from 'lucide-react';
 
 const BADGE_STYLES: Record<HealthTone, string> = {
@@ -37,6 +40,7 @@ export const DashboardPage: React.FC = () => {
   const [rangeDays, setRangeDays] = useState<30 | 60 | 120>(60);
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState('');
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const budgetMutation = useMutation({
     mutationFn: (limitUsd: number) => updateMonthlyBudget({ monthly_limit_usd: limitUsd }),
@@ -94,6 +98,11 @@ export const DashboardPage: React.FC = () => {
   const { data: anomalies } = useQuery({
     queryKey: ['anomalies-active'],
     queryFn: fetchAnomalies,
+  });
+
+  const { data: connectorsData } = useQuery({
+    queryKey: ['cloud-connectors'],
+    queryFn: fetchCloudConnectors,
   });
 
   const infra = buildInfrastructureSnapshot({
@@ -178,6 +187,41 @@ export const DashboardPage: React.FC = () => {
           >
             <RefreshCw className="h-3 w-3" /> Retry
           </button>
+        </div>
+      )}
+
+      {/* Workspace Onboarding Strip for newly provisioned or connector-free workspaces */}
+      {!onboardingDismissed && connectorsData && connectorsData.connectors.length === 0 && (
+        <div className="mo-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="h-8 w-8 rounded-lg bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/60 flex items-center justify-center shrink-0">
+              <Cloud className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                Complete Workspace Onboarding
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Link an AWS IAM Role, GCP BigQuery export, or Azure storage container for automated billing sync ({connectorsData.plan_id} tier).
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/operations"
+              className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-[11px] font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              Connect Cloud Source <ArrowRight className="h-3 w-3" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setOnboardingDismissed(true)}
+              aria-label="Dismiss onboarding"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

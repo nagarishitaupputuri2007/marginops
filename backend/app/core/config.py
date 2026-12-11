@@ -78,5 +78,17 @@ class Settings(BaseSettings):
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = "whsec_marginops_dev_signing_secret_2026"
 
+    # Commercial SaaS Auth, OAuth2 & GitOps Integrations
+    REQUIRE_AUTH: bool = False
+    ALLOW_DEMO_AUTH: bool = True
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
+    OAUTH_REDIRECT_URI: str = "https://marginops-ai.vercel.app"
+    GITHUB_TOKEN: str = ""
+    GITHUB_REMEDIATION_REPO: str = ""
+    GITHUB_DEFAULT_BRANCH: str = "main"
+
 
 settings = Settings()

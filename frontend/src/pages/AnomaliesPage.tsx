@@ -256,7 +256,7 @@ export const AnomaliesPage: React.FC = () => {
             </div>
           </div>
           <span className="px-3 py-1 rounded-md text-xs font-mono font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60 self-start md:self-auto">
-            Recall: {benchmark ? `${(benchmark.recall * 100).toFixed(0)}%` : '...'} Â· F1:{' '}
+            Recall: {benchmark ? `${(benchmark.recall * 100).toFixed(0)}%` : '...'} · F1:{' '}
             {benchmark ? benchmark.f1_score.toFixed(2) : '...'}
           </span>
         </div>

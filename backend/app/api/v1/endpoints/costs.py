@@ -3,12 +3,14 @@ import asyncio
 import math
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from app.core.auth_deps import get_tenant_state, require_mutation_role
 from app.core.database import AsyncSessionLocal
 from app.core.redis_cache import cache_aside, RedisCacheService
 from app.models.cost_record import CostRecord
+from app.models.enums import UserRole
 from app.models.product_feature import ProductFeature
 from app.services.cost_persistence import DuplicateImportError
 from app.services.platform_state import PlatformStateService
@@ -17,15 +19,17 @@ router = APIRouter(prefix="/costs", tags=["Cost Intelligence"])
 
 
 @router.get("/summary", response_model=Dict[str, Any])
-async def get_costs_summary(response: Response) -> Dict[str, Any]:
-    """Retrieves high-level FinOps KPI metrics using Cache-Aside Redis acceleration."""
-    cache_key = "costs:get_costs_summary"
+async def get_costs_summary(
+    response: Response,
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
+    """Retrieves high-level FinOps KPI metrics using tenant-isolated Redis caching."""
+    cache_key = f"costs:{state.organization_id}:get_costs_summary"
     cached = await RedisCacheService.get(cache_key)
     if cached is not None:
         response.headers["X-Cache"] = "HIT"
         return cached
 
-    state = PlatformStateService.get_instance()
     summary = state.get_kpi_summary()
     await RedisCacheService.set(cache_key, summary, ttl_seconds=60)
     response.headers["X-Cache"] = "MISS"
@@ -39,9 +43,9 @@ async def get_cost_explorer(
     workload: Optional[str] = Query(default=None, description="Filter by workload identifier"),
     page: int = Query(default=1, ge=1, description="1-based page number"),
     limit: int = Query(default=50, ge=1, le=500, description="Items per page"),
+    state: PlatformStateService = Depends(get_tenant_state),
 ) -> Dict[str, Any]:
     """Retrieves filtered chronological billing records and daily aggregated spend time series."""
-    state = PlatformStateService.get_instance()
     all_items = state.get_cost_explorer_data(provider=provider, service=service, workload=workload)
 
     # Paginate items
@@ -77,19 +81,22 @@ async def get_cost_explorer(
 
 
 @router.get("/attribution", response_model=Dict[str, Any])
-async def get_cost_attribution() -> Dict[str, Any]:
+async def get_cost_attribution(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Executes the Deterministic Cost Attribution Engine and returns an audit breakdown.
     
     Demonstrates 100% reconciliation (Source == Allocated + Unallocated) with zero penny leakage
     via the Hare-Niemeyer Largest Remainder method.
     """
-    state = PlatformStateService.get_instance()
     return state.get_attribution_summary()
 
 
 @router.post("/upload", response_model=Dict[str, Any])
 async def upload_billing_dataset(
     file: UploadFile = File(..., description="Multi-cloud billing CSV export (AWS, GCP, Azure, or Normalized)"),
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
 ) -> Dict[str, Any]:
     """Uploads and ingests a custom cloud billing CSV dataset in real time.
     
@@ -111,7 +118,6 @@ async def upload_billing_dataset(
             detail=f"Failed to read file content: {str(e)}",
         )
 
-    state = PlatformStateService.get_instance()
     try:
         result = await state.persist_uploaded_billing_file(content_str, filename=file.filename)
     except DuplicateImportError as exc:
@@ -127,12 +133,12 @@ async def upload_billing_dataset(
 @router.get("/export")
 async def export_cost_audit_report(
     format: str = Query(default="json", description="Export format ('json' or 'csv')"),
+    state: PlatformStateService = Depends(get_tenant_state),
 ):
     """Exports an auditable FinOps reconciliation certificate in CSV or JSON format.
     
     Certifies 100% conservation of money down to exact sub-cent precision.
     """
-    state = PlatformStateService.get_instance()
     if format.lower() == "csv":
         csv_data = state.export_financial_audit(export_format="csv")
         return Response(
@@ -153,16 +159,20 @@ class BudgetUpdateRequest(BaseModel):
 
 
 @router.get("/budget", response_model=Dict[str, Any])
-async def get_monthly_budget() -> Dict[str, Any]:
+async def get_monthly_budget(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Returns active monthly cloud budget ceiling and burn-rate governance status."""
-    state = PlatformStateService.get_instance()
     return state.get_budget_config()
 
 
 @router.put("/budget", response_model=Dict[str, Any])
-async def update_monthly_budget(payload: BudgetUpdateRequest) -> Dict[str, Any]:
+async def update_monthly_budget(
+    payload: BudgetUpdateRequest,
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
+) -> Dict[str, Any]:
     """Updates organization monthly budget cap, persists to PostgreSQL, and clears cost caches."""
-    state = PlatformStateService.get_instance()
     updated = await state.update_budget_persistent(
         monthly_limit_usd=Decimal(str(round(payload.monthly_limit_usd, 2))),
         alert_threshold_percent=Decimal(str(round(payload.alert_threshold_percent, 2))),
@@ -173,9 +183,10 @@ async def update_monthly_budget(payload: BudgetUpdateRequest) -> Dict[str, Any]:
 
 
 @router.get("/batches", response_model=Dict[str, Any])
-async def list_import_batches() -> Dict[str, Any]:
+async def list_import_batches(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Lists ingested CSV batches with SHA-256 idempotency checksums and persistence status."""
-    state = PlatformStateService.get_instance()
     batches = state.get_import_batches()
     return {
         "organization_id": str(state.organization_id),
@@ -185,13 +196,17 @@ async def list_import_batches() -> Dict[str, Any]:
 
 
 @router.get("/cache/stats", response_model=Dict[str, Any])
-async def get_cache_stats() -> Dict[str, Any]:
+async def get_cache_stats(
+    _state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Returns real-time L1/L2 Redis cache hit rate and key telemetry."""
     return await RedisCacheService.get_stats()
 
 
 @router.post("/cache/invalidate", response_model=Dict[str, Any])
-async def invalidate_costs_cache() -> Dict[str, Any]:
+async def invalidate_costs_cache(
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
+) -> Dict[str, Any]:
     """Flushes the 'costs' namespace across L1 and Redis L2 caches."""
     invalidated = await RedisCacheService.invalidate_namespace("costs")
     stats = await RedisCacheService.get_stats()
@@ -203,9 +218,10 @@ async def invalidate_costs_cache() -> Dict[str, Any]:
 
 
 @router.get("/ledger-analytics", response_model=Dict[str, Any])
-async def get_relational_ledger_analytics() -> Dict[str, Any]:
+async def get_relational_ledger_analytics(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Executes multi-table relational JOIN & GROUP BY aggregation across billing entities."""
-    state = PlatformStateService.get_instance()
     try:
         async with AsyncSessionLocal() as session:
             stmt = (

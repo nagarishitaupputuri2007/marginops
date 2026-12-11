@@ -3,10 +3,13 @@ import json
 import uuid
 import asyncio
 from typing import AsyncGenerator, List, Optional
-from fastapi import APIRouter, HTTPException, Path, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.core.auth_deps import get_tenant_state, require_mutation_role
+from app.models.enums import UserRole
+from app.services.gitops_service import GitOpsRemediationService
 from app.services.integrations import LLMGatewayClient
 from app.services.investigator import (
     ApprovalActionCard,
@@ -55,18 +58,19 @@ class CopilotStructuredResponse(BaseModel):
 
 
 @router.get("", response_model=List[InvestigationReport])
-async def list_investigations() -> List[InvestigationReport]:
+async def list_investigations(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> List[InvestigationReport]:
     """Retrieves all AI investigation reports with cited evidence and recommendations."""
-    state = PlatformStateService.get_instance()
     return state.get_investigations()
 
 
 @router.get("/{investigation_id}", response_model=InvestigationReport)
 async def get_investigation(
     investigation_id: uuid.UUID = Path(..., description="Unique investigation UUID"),
+    state: PlatformStateService = Depends(get_tenant_state),
 ) -> InvestigationReport:
     """Retrieves a single investigation report by its UUID."""
-    state = PlatformStateService.get_instance()
     report = state.get_investigation_by_id(investigation_id)
     if not report:
         raise HTTPException(
@@ -80,12 +84,13 @@ async def get_investigation(
 async def approve_investigation(
     investigation_id: uuid.UUID = Path(..., description="Unique investigation UUID"),
     decision: InvestigationDecisionRequest = ...,
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
 ) -> ApprovalActionCard:
     """Governed Human Approval Gate: Approves the investigator's recommended remediation.
     
     Verifies reviewer identity, seals cryptographic SHA-256 audit fingerprint, and commits decision.
     """
-    state = PlatformStateService.get_instance()
     card = await state.decide_investigation_persistent(
         action="approve",
         investigation_id=investigation_id,
@@ -104,9 +109,10 @@ async def approve_investigation(
 async def reject_investigation(
     investigation_id: uuid.UUID = Path(..., description="Unique investigation UUID"),
     decision: InvestigationDecisionRequest = ...,
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
 ) -> ApprovalActionCard:
     """Rejects the investigator's recommended remediation with mandatory review notes."""
-    state = PlatformStateService.get_instance()
     card = await state.decide_investigation_persistent(
         action="reject",
         investigation_id=investigation_id,
@@ -125,9 +131,10 @@ async def reject_investigation(
 async def dismiss_investigation(
     investigation_id: uuid.UUID = Path(..., description="Unique investigation UUID"),
     decision: InvestigationDecisionRequest = ...,
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
 ) -> ApprovalActionCard:
     """Dismisses the investigation as an expected anomaly or false positive."""
-    state = PlatformStateService.get_instance()
     card = await state.decide_investigation_persistent(
         action="dismiss",
         investigation_id=investigation_id,
@@ -140,6 +147,22 @@ async def dismiss_investigation(
             detail=f"Investigation {investigation_id} not found",
         )
     return card
+
+
+@router.post("/{investigation_id}/dispatch-pr")
+async def dispatch_remediation_pr(
+    investigation_id: uuid.UUID = Path(..., description="Unique investigation UUID"),
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
+):
+    """Generates and dispatches a Terraform/Policy GitHub Pull Request for an investigation."""
+    report = state.get_investigation_by_id(investigation_id)
+    if not report:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Investigation {investigation_id} not found",
+        )
+    return await GitOpsRemediationService.dispatch_pull_request(report)
 
 
 @router.post("/chat", response_model=CopilotStructuredResponse)

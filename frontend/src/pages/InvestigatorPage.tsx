@@ -6,10 +6,11 @@ import {
   approveInvestigation,
   rejectInvestigation,
   dismissInvestigation,
+  dispatchInvestigationPr,
   retrieveRagKnowledge,
   streamCopilotQuery,
 } from '@/services/api';
-import type { RAGCitation, RAGRetrievalResult, TokenUsageAudit } from '@/types/api';
+import type { GitOpsPrResult, RAGCitation, RAGRetrievalResult, TokenUsageAudit } from '@/types/api';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -27,6 +28,8 @@ import {
   Wrench,
   ChevronDown,
   ChevronUp,
+  GitPullRequest,
+  ExternalLink,
 } from 'lucide-react';
 
 export const InvestigatorPage: React.FC = () => {
@@ -52,6 +55,7 @@ export const InvestigatorPage: React.FC = () => {
   } | null>(null);
   const [copilotError, setCopilotError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  const [prResultById, setPrResultById] = useState<Record<string, GitOpsPrResult>>({});
   const streamAbortRef = useRef<AbortController | null>(null);
 
   // Collapsible RAG & Tool Inspector
@@ -123,6 +127,13 @@ export const InvestigatorPage: React.FC = () => {
       dismissInvestigation(id, email, notes),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['investigations-list'] });
+    },
+  });
+
+  const dispatchPrMutation = useMutation({
+    mutationFn: (id: string) => dispatchInvestigationPr(id),
+    onSuccess: (data, id) => {
+      setPrResultById((prev) => ({ ...prev, [id]: data }));
     },
   });
 
@@ -219,7 +230,7 @@ export const InvestigatorPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               {copilotAudit && (
                 <div className="px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] text-zinc-700 dark:text-zinc-300">
-                  {copilotAudit.total_tokens} tok Â· ${copilotAudit.estimated_cost_usd.toFixed(5)}
+                  {copilotAudit.total_tokens} tok · ${copilotAudit.estimated_cost_usd.toFixed(5)}
                 </div>
               )}
               <button
@@ -292,7 +303,7 @@ export const InvestigatorPage: React.FC = () => {
                 )}
                 {copilotProvider && (
                   <span className="px-2 py-0.5 rounded bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 font-mono text-[10px] text-zinc-700 dark:text-zinc-300">
-                    {copilotProvider.provider} Â· {copilotProvider.stream_mode}
+                    {copilotProvider.provider} · {copilotProvider.stream_mode}
                   </span>
                 )}
               </div>
@@ -320,7 +331,7 @@ export const InvestigatorPage: React.FC = () => {
                       className="px-2.5 py-1 rounded-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 font-mono text-[10px] text-zinc-700 dark:text-zinc-300"
                       title={cite.source}
                     >
-                      {cite.chunk_id} Â· {cite.title} ({(cite.similarity_score * 100).toFixed(0)}%)
+                      {cite.chunk_id} · {cite.title} ({(cite.similarity_score * 100).toFixed(0)}%)
                     </span>
                   ))}
                 </div>
@@ -548,7 +559,7 @@ export const InvestigatorPage: React.FC = () => {
                                           typeof v === 'number' ? v.toLocaleString() : String(v)
                                         }`
                                     )
-                                    .join(' Â· ')
+                                    .join(' · ')
                                 : String(ev.metric_value)}
                             </span>
                           </div>
@@ -689,14 +700,54 @@ export const InvestigatorPage: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="pt-3 border-t border-teal-200/80 dark:border-teal-800/60 space-y-2">
-                        <div className="flex items-center justify-between text-zinc-800 dark:text-zinc-200 font-semibold">
+                      <div className="pt-3 border-t border-teal-200/80 dark:border-teal-800/60 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-800 dark:text-zinc-200 font-semibold">
                           <span className="flex items-center gap-1.5 text-xs">
                             <Terminal className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-                            CLI / IaC Runbook
+                            CLI / IaC Runbook &amp; GitOps PR
                           </span>
-                          <span className="text-[10px] text-teal-700 dark:text-teal-400 font-mono">Ready</span>
+                          <button
+                            type="button"
+                            onClick={() => dispatchPrMutation.mutate(activeReport.id)}
+                            disabled={dispatchPrMutation.isPending}
+                            className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-[11px] font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                          >
+                            <GitPullRequest className="h-3.5 w-3.5" />
+                            {dispatchPrMutation.isPending ? 'Generating PR...' : 'Create Remediation PR'}
+                          </button>
                         </div>
+
+                        {prResultById[activeReport.id] && (
+                          <div className="p-3.5 rounded-lg bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 space-y-2 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                                {prResultById[activeReport.id].pr_title}
+                              </span>
+                              <span className="px-2 py-0.5 rounded font-mono text-[10px] bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60">
+                                {prResultById[activeReport.id].mode}
+                              </span>
+                            </div>
+                            <div className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                              Branch: {prResultById[activeReport.id].branch} · File:{' '}
+                              {prResultById[activeReport.id].file_path}
+                            </div>
+                            {prResultById[activeReport.id].pr_url && (
+                              <a
+                                href={prResultById[activeReport.id].pr_url || '#'}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold hover:underline"
+                              >
+                                Open Pull Request #{prResultById[activeReport.id].pr_number}{' '}
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                            <pre className="p-2.5 rounded bg-zinc-900 text-zinc-200 font-mono text-[10px] overflow-x-auto">
+                              {prResultById[activeReport.id].patch_content}
+                            </pre>
+                          </div>
+                        )}
+
                         <div className="p-3.5 rounded-lg bg-zinc-900 text-zinc-200 font-mono text-[11px] overflow-x-auto leading-relaxed">
                           {activeReport.anomaly_type === 'compute_spike' ? (
                             <div>

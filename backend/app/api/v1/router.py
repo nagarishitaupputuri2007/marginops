@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     anomalies,
     auth,
     billing,
+    connectors,
     costs,
     forecasting,
     health,
@@ -21,6 +22,7 @@ api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(billing.router)
+api_router.include_router(connectors.router)
 api_router.include_router(costs.router)
 api_router.include_router(unit_economics.router)
 api_router.include_router(anomalies.router)

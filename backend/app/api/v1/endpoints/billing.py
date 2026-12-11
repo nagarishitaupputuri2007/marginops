@@ -1,14 +1,20 @@
-"""Enterprise SaaS Subscription Billing & Payment Gateway Webhook Endpoints (Rubric: Payment gateway integration)."""
+"""Enterprise SaaS Subscription Billing & Payment Gateway Endpoints."""
 import hashlib
 import hmac
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+import httpx
 from pydantic import BaseModel, Field
 
+from app.core.auth_deps import get_tenant_state, require_mutation_role
 from app.core.config import settings
+from app.models.enums import UserRole
 from app.services.platform_state import PlatformStateService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/billing", tags=["SaaS Subscription & Payment Gateway"])
 
@@ -26,8 +32,8 @@ class CheckoutSessionRequest(BaseModel):
     """Request payload to initialize a Stripe-compatible payment checkout session."""
     plan_id: str = Field(..., description="Target tier: starter, growth, or enterprise")
     customer_email: str = Field(..., min_length=5)
-    success_url: str = Field(default="http://localhost:5173/?billing=success")
-    cancel_url: str = Field(default="http://localhost:5173/?billing=cancelled")
+    success_url: str = Field(default="https://marginops-ai.vercel.app/operations?billing=success")
+    cancel_url: str = Field(default="https://marginops-ai.vercel.app/operations?billing=cancelled")
 
 
 class CheckoutSessionResponse(BaseModel):
@@ -38,6 +44,7 @@ class CheckoutSessionResponse(BaseModel):
     currency: str
     checkout_url: str
     status: str
+    mode: str = "simulated_checkout"
     created_at: str
 
 
@@ -65,10 +72,37 @@ PLANS_CATALOG: Dict[str, BillingPlan] = {
     ),
 }
 
+
 def compute_webhook_signature(payload_bytes: bytes, secret: Optional[str] = None) -> str:
     """Computes HMAC-SHA256 webhook signature matching Stripe-style verification."""
     signing_secret = (secret or settings.STRIPE_WEBHOOK_SECRET).encode("utf-8")
     return hmac.new(signing_secret, payload_bytes, hashlib.sha256).hexdigest()
+
+
+def verify_stripe_header_signature(
+    raw_body: bytes,
+    stripe_signature: Optional[str],
+    secret: Optional[str] = None,
+) -> bool:
+    """Verifies Stripe's `t=...,v1=...` webhook header signature."""
+    if not stripe_signature:
+        return False
+    parts: Dict[str, str] = {}
+    for segment in stripe_signature.split(","):
+        if "=" in segment:
+            k, v = segment.strip().split("=", 1)
+            parts[k] = v
+    timestamp = parts.get("t")
+    v1_sig = parts.get("v1")
+    if not timestamp or not v1_sig:
+        return False
+    signed_payload = f"{timestamp}.{raw_body.decode('utf-8', errors='replace')}".encode("utf-8")
+    expected = hmac.new(
+        (secret or settings.STRIPE_WEBHOOK_SECRET).encode("utf-8"),
+        signed_payload,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(v1_sig, expected)
 
 
 @router.get("/plans", response_model=List[BillingPlan])
@@ -78,9 +112,10 @@ async def list_billing_plans() -> List[BillingPlan]:
 
 
 @router.get("/subscription", response_model=Dict[str, Any])
-async def get_organization_subscription() -> Dict[str, Any]:
+async def get_organization_subscription(
+    state: PlatformStateService = Depends(get_tenant_state),
+) -> Dict[str, Any]:
     """Returns the current tenant's commercial subscription tier and payment status."""
-    state = PlatformStateService.get_instance()
     sub = state.get_subscription_state()
     plan = PLANS_CATALOG[sub["active_plan_id"]]
     return {
@@ -94,8 +129,12 @@ async def get_organization_subscription() -> Dict[str, Any]:
 
 
 @router.post("/checkout", response_model=CheckoutSessionResponse)
-async def create_checkout_session(req: CheckoutSessionRequest) -> CheckoutSessionResponse:
-    """Creates a Stripe-compatible SaaS checkout session for subscription upgrades."""
+async def create_checkout_session(
+    req: CheckoutSessionRequest,
+    state: PlatformStateService = Depends(get_tenant_state),
+    _guard=Depends(require_mutation_role([UserRole.FINOPS_ADMIN, UserRole.FINOPS_ENGINEER])),
+) -> CheckoutSessionResponse:
+    """Creates a Stripe Checkout Session when STRIPE_SECRET_KEY is configured, or sandbox session."""
     plan = PLANS_CATALOG.get(req.plan_id.lower())
     if not plan:
         raise HTTPException(
@@ -103,9 +142,40 @@ async def create_checkout_session(req: CheckoutSessionRequest) -> CheckoutSessio
             detail=f"Unknown billing plan '{req.plan_id}'. Valid plans: {list(PLANS_CATALOG.keys())}",
         )
 
-    session_id = f"cs_live_{uuid.uuid4().hex[:16]}"
     amount_cents = plan.monthly_price_usd * 100
-    state = PlatformStateService.get_instance()
+    session_id = f"cs_live_{uuid.uuid4().hex[:16]}"
+    checkout_url = f"https://checkout.stripe.com/c/pay/{session_id}"
+    mode = "simulated_checkout"
+
+    stripe_key = (settings.STRIPE_SECRET_KEY or "").strip()
+    if stripe_key and amount_cents > 0:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                stripe_res = await client.post(
+                    "https://api.stripe.com/v1/checkout/sessions",
+                    auth=(stripe_key, ""),
+                    data={
+                        "mode": "subscription",
+                        "customer_email": req.customer_email,
+                        "success_url": req.success_url,
+                        "cancel_url": req.cancel_url,
+                        "line_items[0][price_data][currency]": "usd",
+                        "line_items[0][price_data][unit_amount]": str(amount_cents),
+                        "line_items[0][price_data][recurring][interval]": "month",
+                        "line_items[0][price_data][product_data][name]": f"MarginOps {plan.name}",
+                        "line_items[0][quantity]": "1",
+                        "metadata[organization_id]": str(state.organization_id),
+                        "metadata[plan_id]": plan.plan_id,
+                    },
+                )
+                stripe_res.raise_for_status()
+                s_json = stripe_res.json()
+                session_id = s_json["id"]
+                checkout_url = s_json["url"]
+                mode = "live_stripe"
+        except Exception as exc:
+            logger.warning("Live Stripe checkout session fallback triggered: %s", exc)
+
     await state.record_checkout_session(
         session_id=session_id,
         plan_id=plan.plan_id,
@@ -117,8 +187,9 @@ async def create_checkout_session(req: CheckoutSessionRequest) -> CheckoutSessio
         plan_id=plan.plan_id,
         amount_cents=amount_cents,
         currency="usd",
-        checkout_url=f"https://checkout.stripe.com/c/pay/{session_id}",
+        checkout_url=checkout_url,
         status="open",
+        mode=mode,
         created_at=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -127,12 +198,18 @@ async def create_checkout_session(req: CheckoutSessionRequest) -> CheckoutSessio
 async def handle_payment_webhook(
     request: Request,
     x_marginops_signature: Optional[str] = Header(default=None),
+    stripe_signature: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
-    """Verifies HMAC-SHA256 payment webhook signatures and processes subscription events."""
+    """Verifies Stripe or HMAC-SHA256 webhook signatures and activates subscription upgrades."""
     raw_body = await request.body()
     expected_sig = compute_webhook_signature(raw_body)
 
-    if not x_marginops_signature or not hmac.compare_digest(x_marginops_signature, expected_sig):
+    valid_marginops = bool(
+        x_marginops_signature and hmac.compare_digest(x_marginops_signature, expected_sig)
+    )
+    valid_stripe = verify_stripe_header_signature(raw_body, stripe_signature)
+
+    if not (valid_marginops or valid_stripe):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid payment gateway webhook signature.",
@@ -140,11 +217,24 @@ async def handle_payment_webhook(
 
     event = await request.json()
     event_type = event.get("type", "")
-    data_obj = event.get("data", {})
-    state = PlatformStateService.get_instance()
+    raw_data = event.get("data", {})
+    data_obj = raw_data.get("object", raw_data) if isinstance(raw_data, dict) else {}
+
+    org_id_raw = data_obj.get("organization_id") or (data_obj.get("metadata") or {}).get(
+        "organization_id"
+    )
+    if org_id_raw:
+        try:
+            state = PlatformStateService.for_organization(uuid.UUID(str(org_id_raw)))
+        except ValueError:
+            state = PlatformStateService.get_instance()
+    else:
+        state = PlatformStateService.get_instance()
 
     if event_type == "checkout.session.completed":
-        plan_id = data_obj.get("plan_id", "enterprise")
+        plan_id = data_obj.get("plan_id") or (data_obj.get("metadata") or {}).get(
+            "plan_id", "enterprise"
+        )
         plan = PLANS_CATALOG.get(plan_id)
         if not plan:
             raise HTTPException(
@@ -154,7 +244,7 @@ async def handle_payment_webhook(
         sub = await state.update_subscription_persistent(
             plan_id=plan.plan_id,
             status="active",
-            session_id=data_obj.get("session_id", "cs_verified"),
+            session_id=data_obj.get("session_id") or data_obj.get("id", "cs_verified"),
             amount_cents=plan.monthly_price_usd * 100,
             customer_email=data_obj.get("customer_email"),
         )

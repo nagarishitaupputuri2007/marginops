@@ -21,6 +21,12 @@ class UserRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, description="User full display name")
     role: UserRole = Field(default=UserRole.FINANCE_VIEWER, description="Initial RBAC role")
     organization_id: Optional[uuid.UUID] = Field(default=None, description="Tenant organization UUID")
+    organization_name: Optional[str] = Field(
+        default=None,
+        min_length=2,
+        max_length=120,
+        description="Optional new workspace name (creates an isolated tenant if organization_id is omitted)",
+    )
 
 
 class UserProfileResponse(BaseModel):

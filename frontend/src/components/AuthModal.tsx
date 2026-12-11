@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, KeyRound, AlertCircle, LogOut, UserPlus } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  X,
+  ShieldCheck,
+  KeyRound,
+  AlertCircle,
+  LogOut,
+  UserPlus,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import {
   loginWithOAuth,
   loginWithPassword,
@@ -36,23 +46,32 @@ const WORKSPACE_PROFILES = [
   },
 ];
 
+const SHOW_DEMO_PROFILES = import.meta.env.VITE_ENABLE_DEMO_AUTH !== 'false';
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   currentUser,
   onAuthenticated,
 }) => {
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [fullName, setFullName] = useState('');
+  const [organizationName, setOrganizationName] = useState('');
   const [role, setRole] = useState<'FINANCE_VIEWER' | 'FINOPS_ENGINEER' | 'FINOPS_ADMIN'>(
-    'FINOPS_ENGINEER'
+    'FINOPS_ADMIN'
   );
-  const [email, setEmail] = useState('admin@acme.com');
-  const [password, setPassword] = useState('FinOpsAdmin2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showDemoPresets, setShowDemoPresets] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
+
+  const refreshTenantQueries = () => {
+    queryClient.invalidateQueries();
+  };
 
   const validateForm = (): string | null => {
     if (mode === 'register' && fullName.trim().length < 2) {
@@ -61,8 +80,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       return 'Enter a valid corporate email address.';
     }
-    if (password.length < 6) {
-      return 'Password must be at least 6 characters.';
+    if (password.length < (mode === 'register' ? 8 : 6)) {
+      return mode === 'register'
+        ? 'Password must be at least 8 characters.'
+        : 'Password must be at least 6 characters.';
     }
     return null;
   };
@@ -84,10 +105,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           password,
           full_name: fullName.trim(),
           role,
+          organization_name: organizationName.trim() || undefined,
         });
       }
       const res = await loginWithPassword(email.trim(), password);
       onAuthenticated(res.user);
+      refreshTenantQueries();
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.detail || err?.message || 'Authentication failed.');
@@ -102,6 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await loginWithOAuth(provider);
       onAuthenticated(res.user);
+      refreshTenantQueries();
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.detail || err?.message || 'OAuth SSO failed.');
@@ -113,6 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleSignOut = () => {
     setStoredToken(null);
     onAuthenticated(null);
+    refreshTenantQueries();
     onClose();
   };
 
@@ -122,7 +147,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/70 dark:bg-zinc-900/50">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-4 w-4 text-teal-700 dark:text-teal-400" />
-            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Workspace Account &amp; Access</h2>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Workspace Account &amp; Access
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -133,19 +160,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-4">
           {currentUser && (
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs">
-              <div>
-                <div className="text-zinc-900 dark:text-zinc-100 font-semibold">{currentUser.full_name}</div>
-                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
-                  {currentUser.email} Â· {currentUser.role}
+              <div className="min-w-0">
+                <div className="text-zinc-900 dark:text-zinc-100 font-semibold truncate">
+                  {currentUser.full_name}
+                </div>
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">
+                  {currentUser.email} · {currentUser.role}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111114] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium flex items-center gap-1 transition"
+                className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111114] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium flex items-center gap-1 transition shrink-0"
               >
                 <LogOut className="h-3 w-3" /> Sign Out
               </button>
@@ -169,7 +198,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className={`py-1.5 rounded-md font-medium transition ${
                 mode === 'signin'
                   ? 'bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
               }`}
             >
               Sign In
@@ -178,51 +207,71 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMode('register');
-                setEmail('');
-                setPassword('');
                 setErrorMsg(null);
               }}
               className={`py-1.5 rounded-md font-medium transition ${
                 mode === 'register'
                   ? 'bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
               }`}
             >
               Create Account
             </button>
           </div>
 
-          <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+          <form onSubmit={handlePasswordSubmit} className="space-y-3">
             {mode === 'register' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-teal-400"
+                      placeholder="Priya Nair"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Role
+                    </label>
+                    <select
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-teal-400"
+                    >
+                      <option value="FINOPS_ADMIN">FinOps Admin</option>
+                      <option value="FINOPS_ENGINEER">FinOps Engineer</option>
+                      <option value="FINANCE_VIEWER">Finance Viewer</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Full Name</label>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Company / Workspace Name{' '}
+                    <span className="text-zinc-400 font-normal">(creates isolated tenant)</span>
+                  </label>
                   <input
                     type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    value={organizationName}
+                    onChange={(e) => setOrganizationName(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-teal-400"
-                    placeholder="Priya Nair"
-                    required
+                    placeholder="e.g. Nebula Cloud Inc."
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Role</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-teal-400"
-                  >
-                    <option value="FINOPS_ENGINEER">FinOps Engineer</option>
-                    <option value="FINANCE_VIEWER">Finance Viewer</option>
-                    <option value="FINOPS_ADMIN">FinOps Admin</option>
-                  </select>
-                </div>
-              </div>
+              </>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Work Email</label>
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                Work Email
+              </label>
               <input
                 type="email"
                 value={email}
@@ -234,13 +283,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Password</label>
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                Password
+              </label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-teal-400 font-mono"
-                placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+                placeholder="••••••••"
                 required
               />
             </div>
@@ -257,37 +308,49 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               )}
               {submitting
                 ? mode === 'register'
-                  ? 'Creating Account...'
+                  ? 'Provisioning Workspace...'
                   : 'Signing In...'
                 : mode === 'register'
-                ? 'Create Account & Sign In'
+                ? 'Create Workspace & Sign In'
                 : 'Sign In'}
             </button>
           </form>
 
-          {/* Workspace Role Profiles */}
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">
-              Demo Role Presets
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {WORKSPACE_PROFILES.map((persona) => (
-                <button
-                  key={persona.role}
-                  type="button"
-                  onClick={() => {
-                    setMode('signin');
-                    setEmail(persona.email);
-                    setPassword(persona.password);
-                    setErrorMsg(null);
-                  }}
-                  className="px-2 py-1.5 rounded-md bg-zinc-50 dark:bg-zinc-900/70 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-700 dark:text-zinc-300 font-medium transition truncate"
-                >
-                  {persona.label}
-                </button>
-              ))}
+          {SHOW_DEMO_PROFILES && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDemoPresets((v) => !v)}
+                className="w-full flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition"
+              >
+                <span>Sandbox Demo Accounts</span>
+                {showDemoPresets ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {showDemoPresets && (
+                <div className="grid grid-cols-3 gap-2 mt-2">
+                  {WORKSPACE_PROFILES.map((persona) => (
+                    <button
+                      key={persona.role}
+                      type="button"
+                      onClick={() => {
+                        setMode('signin');
+                        setEmail(persona.email);
+                        setPassword(persona.password);
+                        setErrorMsg(null);
+                      }}
+                      className="px-2 py-1.5 rounded-md bg-zinc-50 dark:bg-zinc-900/70 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-700 dark:text-zinc-300 font-medium transition truncate"
+                    >
+                      {persona.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           {/* 3rd-Party OAuth 2.0 SSO */}
           <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
@@ -309,7 +372,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 onClick={() => handleOAuthLogin('github')}
                 className="py-2 px-3 rounded-lg bg-white dark:bg-[#111114] hover:bg-zinc-50 dark:hover:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-200 font-medium transition disabled:opacity-50"
               >
-                GitHub SSO
+                GitHub Enterprise
               </button>
             </div>
           </div>

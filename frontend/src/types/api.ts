@@ -471,3 +471,42 @@ export interface ImportBatchesResponse {
   total_batches: number;
   batches: ImportBatchRecord[];
 }
+
+export interface CloudConnector {
+  id: string;
+  organization_id: string;
+  name: string;
+  provider: 'AWS' | 'GCP' | 'AZURE';
+  account_identifier: string;
+  environment: 'production' | 'staging' | 'sandbox';
+  role_arn_or_dataset: string;
+  bucket_or_export_path?: string;
+  status: string;
+  sync_mode: string;
+  last_synced_at: string | null;
+  last_sync_amount_usd?: number;
+  persisted_to_db: boolean;
+}
+
+export interface CloudConnectorsResponse {
+  organization_id: string;
+  plan_id: string;
+  quota: {
+    used: number;
+    limit: number;
+    remaining: number;
+  };
+  connectors: CloudConnector[];
+}
+
+export interface GitOpsPrResult {
+  mode: string;
+  repository: string;
+  branch: string;
+  file_path: string;
+  pr_title: string;
+  patch_content: string;
+  pr_url: string | null;
+  pr_number?: number;
+  message: string;
+}

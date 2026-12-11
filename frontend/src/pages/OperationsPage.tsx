@@ -12,6 +12,8 @@ import {
   Zap,
   RefreshCw,
   Server,
+  Cloud,
+  AlertCircle,
 } from 'lucide-react';
 import {
   fetchScheduledJobs,
@@ -28,12 +30,23 @@ import {
   invalidateCostsCache,
   fetchHealth,
   fetchKpiSummary,
+  fetchCloudConnectors,
+  createCloudConnector,
+  syncCloudConnector,
+  deleteCloudConnector,
 } from '@/services/api';
 import { buildInfrastructureSnapshot } from '@/utils/healthStatus';
 
 export const OperationsPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'billing' | 'notes' | 'system'>('billing');
+  const [activeTab, setActiveTab] = useState<'connectors' | 'billing' | 'notes' | 'system'>('connectors');
+  const [connProvider, setConnProvider] = useState<'AWS' | 'GCP' | 'AZURE'>('AWS');
+  const [connName, setConnName] = useState('');
+  const [connAccount, setConnAccount] = useState('');
+  const [connRoleOrDataset, setConnRoleOrDataset] = useState('');
+  const [connEnv, setConnEnv] = useState<'production' | 'staging' | 'sandbox'>('production');
+  const [connError, setConnError] = useState<string | null>(null);
+  const [connBanner, setConnBanner] = useState<string | null>(null);
   const [serviceName, setServiceName] = useState('AmazonBedrock');
   const [severity, setSeverity] = useState<'info' | 'warning' | 'critical'>('warning');
   const [note, setNote] = useState('');
@@ -79,6 +92,47 @@ export const OperationsPage: React.FC = () => {
   const { data: kpi } = useQuery({
     queryKey: ['kpi-summary'],
     queryFn: fetchKpiSummary,
+  });
+
+  const { data: connectorsData, isLoading: connectorsLoading } = useQuery({
+    queryKey: ['cloud-connectors'],
+    queryFn: fetchCloudConnectors,
+  });
+
+  const createConnectorMutation = useMutation({
+    mutationFn: createCloudConnector,
+    onSuccess: (created) => {
+      setConnError(null);
+      setConnBanner(`Linked ${created.provider} connector '${created.name}'`);
+      setConnName('');
+      setConnAccount('');
+      setConnRoleOrDataset('');
+      queryClient.invalidateQueries({ queryKey: ['cloud-connectors'] });
+    },
+    onError: (err: any) => {
+      setConnBanner(null);
+      setConnError(err?.response?.data?.detail || err?.message || 'Failed to add cloud connector.');
+    },
+  });
+
+  const syncConnectorMutation = useMutation({
+    mutationFn: (id: string) => syncCloudConnector(id),
+    onSuccess: (res) => {
+      setConnError(null);
+      setConnBanner(
+        `Synced ${res.connector.name}: +$${res.ingested_amount_usd.toFixed(2)} reconciled`
+      );
+      queryClient.invalidateQueries({ queryKey: ['cloud-connectors'] });
+      queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['cost-explorer'] });
+    },
+  });
+
+  const deleteConnectorMutation = useMutation({
+    mutationFn: (id: string) => deleteCloudConnector(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cloud-connectors'] });
+    },
   });
 
   const infra = buildInfrastructureSnapshot({
@@ -164,8 +218,12 @@ export const OperationsPage: React.FC = () => {
       </div>
 
       {/* Tab Navigation */}
-      <div className="border-b border-zinc-200 dark:border-zinc-800 flex gap-6 text-xs font-medium">
+      <div className="border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-6 text-xs font-medium">
         {[
+          {
+            key: 'connectors',
+            label: `Cloud Connectors (${connectorsData?.quota?.used ?? 0}/${connectorsData?.quota?.limit ?? 1})`,
+          },
           { key: 'billing', label: 'Plans & Billing' },
           { key: 'notes', label: `Incident Notes (${annotations?.length || 0})` },
           { key: 'system', label: 'System, Schedules & Cache' },
@@ -176,14 +234,272 @@ export const OperationsPage: React.FC = () => {
             onClick={() => setActiveTab(tab.key as any)}
             className={`pb-3 border-b-2 transition ${
               activeTab === tab.key
-                ? 'border-zinc-900 text-zinc-900 dark:text-zinc-100 font-semibold'
-                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800'
+                ? 'border-zinc-900 dark:border-zinc-100 text-zinc-900 dark:text-zinc-100 font-semibold'
+                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
             }`}
           >
             {tab.label}
           </button>
         ))}
       </div>
+
+      {/* Tab 0: Multi-Cloud Connectors & Quota */}
+      {activeTab === 'connectors' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="mo-card rounded-xl p-6 space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <Cloud className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                Link Billing Source
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Connect read-only AWS IAM Role CUR, GCP BigQuery export, or Azure Cost container.
+              </p>
+            </div>
+
+            {connectorsData && (
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 text-xs space-y-1.5">
+                <div className="flex justify-between font-mono">
+                  <span className="text-zinc-500 dark:text-zinc-400">Plan Account Quota</span>
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    {connectorsData.quota.used} / {connectorsData.quota.limit} ({connectorsData.plan_id})
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className="h-full bg-teal-600 dark:bg-teal-400 rounded-full"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (connectorsData.quota.used / Math.max(connectorsData.quota.limit, 1)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {connError && (
+              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-400 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p>{connError}</p>
+                  {connError.toLowerCase().includes('upgrade') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('billing')}
+                      className="underline font-semibold text-rose-800 dark:text-rose-300"
+                    >
+                      Upgrade Plan →
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {connBanner && (
+              <div className="p-3 rounded-lg bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/60 text-xs font-mono text-teal-800 dark:text-teal-300">
+                {connBanner}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                createConnectorMutation.mutate({
+                  provider: connProvider,
+                  name: connName.trim(),
+                  account_identifier: connAccount.trim(),
+                  environment: connEnv,
+                  role_arn_or_dataset: connRoleOrDataset.trim(),
+                });
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Provider
+                  </label>
+                  <select
+                    value={connProvider}
+                    onChange={(e) => setConnProvider(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="AWS">AWS (IAM CUR)</option>
+                    <option value="GCP">GCP (BigQuery)</option>
+                    <option value="AZURE">Azure (Cost Export)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Environment
+                  </label>
+                  <select
+                    value={connEnv}
+                    onChange={(e) => setConnEnv(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="production">Production</option>
+                    <option value="staging">Staging</option>
+                    <option value="sandbox">Sandbox</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  Connection Label
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={connName}
+                  onChange={(e) => setConnName(e.target.value)}
+                  placeholder="e.g. AWS Production Master"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  {connProvider === 'AWS'
+                    ? 'AWS Account ID'
+                    : connProvider === 'GCP'
+                    ? 'GCP Project ID'
+                    : 'Azure Subscription ID'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={connAccount}
+                  onChange={(e) => setConnAccount(e.target.value)}
+                  placeholder={
+                    connProvider === 'AWS'
+                      ? '123456789012'
+                      : connProvider === 'GCP'
+                      ? 'proj-finops-prod'
+                      : 'sub-azure-finops'
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  {connProvider === 'AWS'
+                    ? 'Cross-Account IAM Role ARN'
+                    : connProvider === 'GCP'
+                    ? 'BigQuery Export Dataset'
+                    : 'Storage Container URI'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={connRoleOrDataset}
+                  onChange={(e) => setConnRoleOrDataset(e.target.value)}
+                  placeholder={
+                    connProvider === 'AWS'
+                      ? 'arn:aws:iam::123456789012:role/MarginOpsReadOnly'
+                      : connProvider === 'GCP'
+                      ? 'proj-finops-prod.billing_export'
+                      : 'https://acct.blob.core.windows.net/cost-exports'
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 font-mono"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={createConnectorMutation.isPending}
+                className="w-full py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {createConnectorMutation.isPending ? 'Connecting...' : 'Connect Cloud Source'}
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-2 mo-card rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Connected Cloud Accounts
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Automated read-only billing sync into the reconciled ledger.
+                </p>
+              </div>
+            </div>
+
+            {connectorsLoading ? (
+              <div className="mo-skeleton h-28 w-full" />
+            ) : !connectorsData?.connectors?.length ? (
+              <div className="p-8 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-center space-y-2">
+                <Cloud className="h-6 w-6 text-zinc-400 mx-auto" />
+                <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  No automated cloud connectors linked yet
+                </div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+                  Link an AWS IAM Role ARN, GCP BigQuery billing table, or Azure export on the left
+                  to pull cloud usage automatically without uploading CSVs manually.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {connectorsData.connectors.map((c) => (
+                  <div
+                    key={c.id}
+                    className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded font-mono text-[10px] font-semibold bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200">
+                          {c.provider}
+                        </span>
+                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          {c.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60 font-medium">
+                          {c.status}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                        {c.account_identifier} · {c.role_arn_or_dataset}
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                        {c.last_synced_at
+                          ? `Last synced ${new Date(c.last_synced_at).toLocaleString()}`
+                          : 'Awaiting first sync'}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => syncConnectorMutation.mutate(c.id)}
+                        disabled={syncConnectorMutation.isPending}
+                        className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111114] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 inline-flex items-center gap-1.5 transition"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Sync Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteConnectorMutation.mutate(c.id)}
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
+                        title="Disconnect source"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Tab 1: Plans & Billing */}
       {activeTab === 'billing' && (
@@ -222,7 +538,9 @@ export const OperationsPage: React.FC = () => {
                 <div
                   key={plan.plan_id}
                   className={`p-5 rounded-xl border flex flex-col justify-between space-y-4 ${
-                    isCurrent ? 'bg-zinc-50 dark:bg-zinc-900/70 border-zinc-900/40' : 'bg-white dark:bg-[#111114] border-zinc-200 dark:border-zinc-800'
+                    isCurrent
+                      ? 'bg-zinc-50 dark:bg-zinc-900/70 border-zinc-900/40 dark:border-teal-500/50'
+                      : 'bg-white dark:bg-[#111114] border-zinc-200 dark:border-zinc-800'
                   }`}
                 >
                   <div className="space-y-2">
@@ -254,7 +572,7 @@ export const OperationsPage: React.FC = () => {
                   <button
                     onClick={() => checkoutMutation.mutate(plan.plan_id)}
                     disabled={checkoutMutation.isPending || isCurrent}
-                    className="w-full py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-medium transition disabled:bg-zinc-100 disabled:text-zinc-400"
+                    className="w-full py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-medium transition disabled:bg-zinc-100 dark:disabled:bg-zinc-800/80 disabled:text-zinc-400 dark:disabled:text-zinc-500"
                   >
                     {isCurrent ? 'Current Plan' : 'Select Plan'}
                   </button>

@@ -65,11 +65,25 @@ from app.services.unit_economics import (
 class PlatformStateService:
     """Enterprise platform state aggregator ensuring end-to-end functionality for all API routes."""
 
+    DEFAULT_ORGANIZATION_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
     _instance: Optional["PlatformStateService"] = None
+    _tenants: Dict[uuid.UUID, "PlatformStateService"] = {}
+    _global_users_by_email: Dict[str, Dict[str, Any]] = {}
+    _global_users_by_id: Dict[str, Dict[str, Any]] = {}
 
-    def __init__(self, organization_id: Optional[uuid.UUID] = None):
-        self.organization_id = organization_id or uuid.UUID("11111111-2222-3333-4444-555555555555")
-        self.organization_name = "Acme Cloud AI Inc."
+    def __init__(
+        self,
+        organization_id: Optional[uuid.UUID] = None,
+        organization_name: Optional[str] = None,
+        default_plan_id: str = "enterprise",
+    ):
+        self.organization_id = organization_id or self.DEFAULT_ORGANIZATION_ID
+        is_default_org = self.organization_id == self.DEFAULT_ORGANIZATION_ID
+        self.organization_name = organization_name or (
+            "Acme Cloud AI Inc."
+            if is_default_org
+            else f"Org {str(self.organization_id)[:8]}"
+        )
 
         data_dir = resolve_data_dir()
         self.csv_path = data_dir / "synthetic" / "cloud_billing_120d.csv"
@@ -91,16 +105,25 @@ class PlatformStateService:
         self._features: List[Dict[str, Any]] = []
         self._users: Dict[str, Dict[str, Any]] = {}
         self._users_by_id: Dict[str, Dict[str, Any]] = {}
+        self._cloud_connectors: List[Dict[str, Any]] = []
         self._subscription: Dict[str, Any] = {
-            "active_plan_id": "enterprise",
+            "active_plan_id": default_plan_id,
             "status": "active",
-            "last_payment_session_id": "cs_seed_enterprise_2026",
-            "customer_email": "admin@acme.com",
+            "last_payment_session_id": (
+                "cs_seed_enterprise_2026"
+                if default_plan_id == "enterprise"
+                else "cs_starter_free_tier"
+            ),
+            "customer_email": "admin@acme.com" if is_default_org else None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "persisted_to_db": False,
         }
         self._budget_config: Dict[str, Any] = {
-            "name": "Enterprise Monthly Cloud Ceiling",
+            "name": (
+                "Enterprise Monthly Cloud Ceiling"
+                if is_default_org
+                else f"{self.organization_name} Monthly Budget"
+            ),
             "monthly_limit_usd": Decimal("4500.00"),
             "alert_threshold_percent": Decimal("80.00"),
             "period": "monthly",
@@ -115,7 +138,32 @@ class PlatformStateService:
     def get_instance(cls) -> "PlatformStateService":
         if cls._instance is None:
             cls._instance = cls()
+            cls._tenants[cls._instance.organization_id] = cls._instance
         return cls._instance
+
+    @classmethod
+    def for_organization(
+        cls,
+        organization_id: uuid.UUID,
+        organization_name: Optional[str] = None,
+    ) -> "PlatformStateService":
+        """Returns an isolated per-tenant PlatformStateService for the given organization_id."""
+        default_inst = cls.get_instance()
+        if organization_id == default_inst.organization_id:
+            if organization_name:
+                default_inst.organization_name = organization_name
+            return default_inst
+        existing = cls._tenants.get(organization_id)
+        if existing is None:
+            existing = cls(
+                organization_id=organization_id,
+                organization_name=organization_name,
+                default_plan_id="starter",
+            )
+            cls._tenants[organization_id] = existing
+        elif organization_name:
+            existing.organization_name = organization_name
+        return existing
 
     def _initialize_state(self) -> None:
         """Loads billing records, features, telemetry, and pre-runs anomaly & investigation engines."""
@@ -185,8 +233,9 @@ class PlatformStateService:
         # 5. Pre-generate an investigation on the primary compute spike anomaly
         self._pregenerate_investigations()
 
-        # 6. Seed initial corporate identities & RBAC roles
-        self._seed_default_users()
+        # 6. Seed initial corporate identities & RBAC roles only for primary org
+        if self.organization_id == self.DEFAULT_ORGANIZATION_ID:
+            self._seed_default_users()
 
     def _generate_demo_telemetry(self) -> None:
         """Generates realistic enterprise telemetry distributions matching the 120-day timeframe."""
@@ -1463,17 +1512,11 @@ class PlatformStateService:
             u["hashed_password"] = hash_password(u["password"])
             self._users[u["email"]] = u
             self._users_by_id[str(u["id"])] = u
+            PlatformStateService._global_users_by_email[u["email"]] = u
+            PlatformStateService._global_users_by_id[str(u["id"])] = u
 
-    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
-        """Retrieves a user record by corporate email address."""
-        return self._users.get(email.lower().strip())
-
-    def get_user_by_id(self, user_id: Union[str, uuid.UUID]) -> Optional[UserProfileResponse]:
-        """Retrieves and constructs a public UserProfileResponse by user UUID."""
-        uid_str = str(user_id)
-        u = self._users_by_id.get(uid_str)
-        if not u:
-            return None
+    @staticmethod
+    def _to_user_profile(u: Dict[str, Any]) -> UserProfileResponse:
         return UserProfileResponse(
             id=u["id"],
             email=u["email"],
@@ -1484,6 +1527,77 @@ class PlatformStateService:
             created_at=u["created_at"],
         )
 
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        """Retrieves a user record by corporate email address within this instance."""
+        clean = email.lower().strip()
+        return self._users.get(clean)
+
+    def get_user_by_id(self, user_id: Union[str, uuid.UUID]) -> Optional[UserProfileResponse]:
+        """Retrieves and constructs a public UserProfileResponse by user UUID within this instance."""
+        uid_str = str(user_id)
+        u = self._users_by_id.get(uid_str)
+        if not u:
+            return None
+        return self._to_user_profile(u)
+
+    @classmethod
+    async def find_user_by_email_persistent(cls, email: str) -> Optional[Dict[str, Any]]:
+        """Resolves a user by email across all tenants from global cache or PostgreSQL."""
+        cls.get_instance()
+        clean_email = email.lower().strip()
+        cached = cls._global_users_by_email.get(clean_email)
+        if cached is not None:
+            return cached
+        try:
+            async with AsyncSessionLocal() as session:
+                res = await asyncio.wait_for(
+                    session.execute(select(User).where(User.email == clean_email)),
+                    timeout=3.0,
+                )
+                row = res.scalar_one_or_none()
+                if row is not None:
+                    inst = cls.for_organization(row.organization_id)
+                    user_dict = inst._user_dict_from_orm(row)
+                    inst._users[clean_email] = user_dict
+                    inst._users_by_id[str(user_dict["id"])] = user_dict
+                    cls._global_users_by_email[clean_email] = user_dict
+                    cls._global_users_by_id[str(user_dict["id"])] = user_dict
+                    return user_dict
+        except Exception as exc:
+            logger.debug("Global email lookup skipped: %s", exc)
+        return None
+
+    @classmethod
+    async def resolve_user_by_id_persistent(
+        cls,
+        user_id: Union[str, uuid.UUID],
+    ) -> Optional[UserProfileResponse]:
+        """Resolves any tenant's user by UUID from global memory or PostgreSQL."""
+        cls.get_instance()
+        uid_str = str(user_id)
+        cached = cls._global_users_by_id.get(uid_str)
+        if cached:
+            return cls._to_user_profile(cached)
+        try:
+            uid_uuid = uuid.UUID(uid_str)
+            async with AsyncSessionLocal() as session:
+                res = await asyncio.wait_for(
+                    session.execute(select(User).where(User.id == uid_uuid)),
+                    timeout=3.0,
+                )
+                row = res.scalar_one_or_none()
+                if row is not None:
+                    inst = cls.for_organization(row.organization_id)
+                    user_dict = inst._user_dict_from_orm(row)
+                    inst._users[user_dict["email"]] = user_dict
+                    inst._users_by_id[uid_str] = user_dict
+                    cls._global_users_by_email[user_dict["email"]] = user_dict
+                    cls._global_users_by_id[uid_str] = user_dict
+                    return cls._to_user_profile(user_dict)
+        except Exception as exc:
+            logger.debug("Global user ID lookup skipped: %s", exc)
+        return None
+
     def register_user(
         self,
         email: str,
@@ -1491,21 +1605,26 @@ class PlatformStateService:
         full_name: str,
         role: UserRole = UserRole.FINANCE_VIEWER,
         organization_id: Optional[uuid.UUID] = None,
+        register_globally: bool = True,
     ) -> Dict[str, Any]:
         """Registers a new user in memory with bcrypt password hashing."""
         new_id = uuid.uuid4()
+        target_org_id = organization_id or self.organization_id
         user_record = {
             "id": new_id,
             "email": email.lower().strip(),
             "hashed_password": hash_password(password),
             "full_name": full_name,
             "role": role,
-            "organization_id": organization_id or self.organization_id,
+            "organization_id": target_org_id,
             "is_active": True,
             "created_at": datetime.now(timezone.utc),
         }
         self._users[user_record["email"]] = user_record
         self._users_by_id[str(new_id)] = user_record
+        if register_globally:
+            PlatformStateService._global_users_by_email[user_record["email"]] = user_record
+            PlatformStateService._global_users_by_id[str(new_id)] = user_record
         return user_record
 
     @staticmethod
@@ -1523,7 +1642,7 @@ class PlatformStateService:
     async def get_user_by_email_persistent(self, email: str) -> Optional[Dict[str, Any]]:
         """Looks up a user in runtime cache first, then falls back to PostgreSQL."""
         clean_email = email.lower().strip()
-        cached = self._users.get(clean_email)
+        cached = self._users.get(clean_email) or PlatformStateService._global_users_by_email.get(clean_email)
         if cached is not None:
             return cached
         try:
@@ -1537,6 +1656,8 @@ class PlatformStateService:
                     user_dict = self._user_dict_from_orm(row)
                     self._users[clean_email] = user_dict
                     self._users_by_id[str(user_dict["id"])] = user_dict
+                    PlatformStateService._global_users_by_email[clean_email] = user_dict
+                    PlatformStateService._global_users_by_id[str(user_dict["id"])] = user_dict
                     return user_dict
         except Exception as exc:
             logger.debug("PostgreSQL user lookup skipped: %s", exc)
@@ -1549,27 +1670,38 @@ class PlatformStateService:
         full_name: str,
         role: UserRole = UserRole.FINANCE_VIEWER,
         organization_id: Optional[uuid.UUID] = None,
+        organization_name: Optional[str] = None,
         session: Optional[AsyncSession] = None,
     ) -> Dict[str, Any]:
         """Registers a user and persists the record to PostgreSQL when available."""
-        user_record = self.register_user(
+        target_org_id = organization_id or self.organization_id
+        target_tenant = PlatformStateService.for_organization(
+            target_org_id,
+            organization_name=organization_name,
+        )
+        user_record = target_tenant.register_user(
             email=email,
             password=password,
             full_name=full_name,
             role=role,
-            organization_id=organization_id,
+            organization_id=target_org_id,
         )
 
         async def _persist(db_session: AsyncSession) -> None:
             existing_org = await db_session.execute(
-                select(Organization).where(Organization.id == user_record["organization_id"])
+                select(Organization).where(Organization.id == target_org_id)
             )
             if existing_org.scalar_one_or_none() is None:
+                slug = (
+                    "acme-cloud-ai"
+                    if target_org_id == self.DEFAULT_ORGANIZATION_ID
+                    else f"org-{str(target_org_id)[:8]}"
+                )
                 db_session.add(
                     Organization(
-                        id=self.organization_id,
-                        name=self.organization_name,
-                        slug="acme-cloud-ai",
+                        id=target_org_id,
+                        name=target_tenant.organization_name,
+                        slug=slug,
                         currency="USD",
                         is_active=True,
                     )
@@ -1609,6 +1741,7 @@ class PlatformStateService:
             full_name=full_name,
             role=role,
             organization_id=organization_id,
+            register_globally=False,
         )
         session.add(self._build_user_orm(user_record))
         session.flush()
