@@ -21,8 +21,10 @@ from sqlalchemy.orm import Session
 from app.core.config import resolve_data_dir
 from app.core.database import AsyncSessionLocal
 from app.models.billing_subscription import BillingPaymentEvent, BillingSubscription
+from app.models.budget import Budget
 from app.models.cost_record import CostRecord
-from app.models.enums import UnitMetricType, UserRole
+from app.models.enums import BudgetPeriod, BudgetStatus, UnitMetricType, UserRole
+from app.models.import_batch import ImportBatch
 from app.models.investigation_decision import InvestigationDecision
 from app.models.organization import Organization
 from app.models.product_feature import ProductFeature
@@ -97,6 +99,14 @@ class PlatformStateService:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "persisted_to_db": False,
         }
+        self._budget_config: Dict[str, Any] = {
+            "name": "Enterprise Monthly Cloud Ceiling",
+            "monthly_limit_usd": Decimal("4500.00"),
+            "alert_threshold_percent": Decimal("80.00"),
+            "period": "monthly",
+            "persisted_to_db": False,
+        }
+        self._import_batches: List[Dict[str, Any]] = []
         self._persisted_to_db: bool = False
 
         self._initialize_state()
@@ -151,6 +161,19 @@ class PlatformStateService:
         # 2. Ingest CSV dataset
         if self.csv_path.exists():
             self._ingestion_report = self.ingestion_service.ingest_file(str(self.csv_path))
+            if self._ingestion_report:
+                baseline_hash = CostPersistenceService()._resolve_file_hash(
+                    self.organization_id,
+                    "cloud_billing_120d.csv",
+                    self._ingestion_report,
+                    None,
+                )
+                self._record_runtime_import_batch(
+                    source_filename="cloud_billing_120d.csv",
+                    file_hash=baseline_hash,
+                    report=self._ingestion_report,
+                    persisted_to_db=False,
+                )
 
         # 3. Generate matching operational telemetry events
         self._generate_demo_telemetry()
@@ -354,7 +377,7 @@ class PlatformStateService:
             organization_id=self.organization_id,
             daily_spend_series=daily_spend,
             forecast_days=forecast_days,
-            budget_limit=Decimal("5000.00"),  # Standard monthly cap
+            budget_limit=self._budget_config["monthly_limit_usd"],
         )
 
     def get_kpi_summary(self) -> Dict[str, Any]:
@@ -375,7 +398,7 @@ class PlatformStateService:
             if cutoff_date and r.billing_date >= cutoff_date:
                 last_30d_spend += amount
 
-        monthly_budget = Decimal("4500.00")
+        monthly_budget = self._budget_config["monthly_limit_usd"]
         burn_rate_pct = (
             float((last_30d_spend / monthly_budget) * Decimal("100"))
             if monthly_budget > 0
@@ -418,6 +441,8 @@ class PlatformStateService:
             "reconciliation_delta": "0.0000",
             "is_reconciled": True,
             "persisted_to_db": self._persisted_to_db,
+            "alert_threshold_percent": float(self._budget_config["alert_threshold_percent"]),
+            "budget_persisted_to_db": bool(self._budget_config["persisted_to_db"]),
         }
 
     def get_attribution_summary(self) -> Dict[str, Any]:
@@ -759,6 +784,190 @@ class PlatformStateService:
             "persisted_to_db": True,
         }
 
+    def _build_default_budget_entity(self) -> Budget:
+        return Budget(
+            organization_id=self.organization_id,
+            name=self._budget_config["name"],
+            amount=self._budget_config["monthly_limit_usd"],
+            period=BudgetPeriod.MONTHLY,
+            start_date=date(2026, 1, 1),
+            alert_threshold_percent=self._budget_config["alert_threshold_percent"],
+            status=BudgetStatus.ACTIVE,
+        )
+
+    def _hydrate_budget_from_orm(self, row: Budget) -> None:
+        self._budget_config = {
+            "name": row.name,
+            "monthly_limit_usd": Decimal(str(row.amount)),
+            "alert_threshold_percent": Decimal(str(row.alert_threshold_percent)),
+            "period": row.period.value if hasattr(row.period, "value") else str(row.period),
+            "persisted_to_db": True,
+        }
+
+    def _hydrate_import_batches_from_orm(self, rows: Sequence[ImportBatch]) -> None:
+        if not rows:
+            return
+        self._import_batches = [
+            {
+                "id": str(b.id),
+                "source_filename": b.source_filename,
+                "file_hash": b.file_hash,
+                "status": b.status.value if hasattr(b.status, "value") else str(b.status),
+                "valid_rows": int(b.valid_rows),
+                "invalid_rows": int(b.invalid_rows),
+                "net_billing_amount": float(b.net_billing_amount),
+                "currency": b.currency,
+                "persisted_to_db": True,
+                "created_at": b.created_at.isoformat() if b.created_at else datetime.now(timezone.utc).isoformat(),
+            }
+            for b in rows
+        ]
+
+    def _record_runtime_import_batch(
+        self,
+        source_filename: str,
+        file_hash: str,
+        report: IngestionReport,
+        persisted_to_db: bool,
+    ) -> None:
+        entry = {
+            "id": str(uuid.uuid5(self.organization_id, file_hash)),
+            "source_filename": source_filename,
+            "file_hash": file_hash,
+            "status": "COMPLETED" if report.valid_rows > 0 else "FAILED",
+            "valid_rows": int(report.valid_rows),
+            "invalid_rows": int(report.invalid_rows),
+            "net_billing_amount": float(report.net_billing_amount),
+            "currency": report.currency,
+            "persisted_to_db": persisted_to_db,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        remaining = [b for b in self._import_batches if b["file_hash"] != file_hash]
+        self._import_batches = [entry, *remaining]
+
+    def get_budget_config(self) -> Dict[str, Any]:
+        """Returns current monthly cloud budget governance settings."""
+        kpi = self.get_kpi_summary()
+        return {
+            "organization_id": str(self.organization_id),
+            "name": self._budget_config["name"],
+            "monthly_limit_usd": float(self._budget_config["monthly_limit_usd"]),
+            "alert_threshold_percent": float(self._budget_config["alert_threshold_percent"]),
+            "mtd_spend_usd": kpi["mtd_spend"],
+            "burn_rate_percent": kpi["burn_rate_percent"],
+            "budget_exceeded": kpi["budget_exceeded"],
+            "period": self._budget_config["period"],
+            "persisted_to_db": bool(self._budget_config["persisted_to_db"]),
+        }
+
+    def get_import_batches(self) -> List[Dict[str, Any]]:
+        """Returns billing file ingestion batch provenance history."""
+        return list(self._import_batches)
+
+    async def update_budget_persistent(
+        self,
+        monthly_limit_usd: Decimal,
+        alert_threshold_percent: Optional[Decimal] = None,
+        name: Optional[str] = None,
+        session: Optional[AsyncSession] = None,
+    ) -> Dict[str, Any]:
+        """Updates organization monthly budget cap and persists to PostgreSQL when available."""
+        threshold = (
+            alert_threshold_percent
+            if alert_threshold_percent is not None
+            else self._budget_config["alert_threshold_percent"]
+        )
+        budget_name = (name or self._budget_config["name"]).strip()
+        self._budget_config = {
+            "name": budget_name,
+            "monthly_limit_usd": Decimal(str(monthly_limit_usd)),
+            "alert_threshold_percent": Decimal(str(threshold)),
+            "period": "monthly",
+            "persisted_to_db": False,
+        }
+
+        async def _persist(db_session: AsyncSession) -> None:
+            org_res = await db_session.execute(
+                select(Organization).where(Organization.id == self.organization_id)
+            )
+            if org_res.scalar_one_or_none() is None:
+                db_session.add(
+                    Organization(
+                        id=self.organization_id,
+                        name=self.organization_name,
+                        slug="acme-cloud-ai",
+                        currency="USD",
+                        is_active=True,
+                    )
+                )
+                await db_session.flush()
+            b_res = await db_session.execute(
+                select(Budget)
+                .where(Budget.organization_id == self.organization_id)
+                .order_by(Budget.created_at.asc())
+            )
+            row = b_res.scalars().first()
+            if row is None:
+                row = self._build_default_budget_entity()
+                db_session.add(row)
+                await db_session.flush()
+            else:
+                row.name = budget_name
+                row.amount = Decimal(str(monthly_limit_usd))
+                row.alert_threshold_percent = Decimal(str(threshold))
+                await db_session.flush()
+            self._hydrate_budget_from_orm(row)
+
+        try:
+            if session is not None:
+                await _persist(session)
+            else:
+                async with AsyncSessionLocal() as db_session:
+                    async with db_session.begin():
+                        await asyncio.wait_for(_persist(db_session), timeout=4.0)
+        except Exception as exc:
+            logger.warning("PostgreSQL budget persistence skipped; kept in memory: %s", exc)
+
+        return self.get_budget_config()
+
+    def update_budget_sync_db(
+        self,
+        session: Session,
+        monthly_limit_usd: Decimal,
+        alert_threshold_percent: Optional[Decimal] = None,
+        name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Synchronous counterpart for SQLAlchemy Session budget persistence tests."""
+        threshold = (
+            alert_threshold_percent
+            if alert_threshold_percent is not None
+            else self._budget_config["alert_threshold_percent"]
+        )
+        budget_name = (name or self._budget_config["name"]).strip()
+        row = session.execute(
+            select(Budget)
+            .where(Budget.organization_id == self.organization_id)
+            .order_by(Budget.created_at.asc())
+        ).scalars().first()
+        if row is None:
+            row = Budget(
+                organization_id=self.organization_id,
+                name=budget_name,
+                amount=Decimal(str(monthly_limit_usd)),
+                period=BudgetPeriod.MONTHLY,
+                start_date=date(2026, 1, 1),
+                alert_threshold_percent=Decimal(str(threshold)),
+                status=BudgetStatus.ACTIVE,
+            )
+            session.add(row)
+        else:
+            row.name = budget_name
+            row.amount = Decimal(str(monthly_limit_usd))
+            row.alert_threshold_percent = Decimal(str(threshold))
+        session.flush()
+        self._hydrate_budget_from_orm(row)
+        return self.get_budget_config()
+
     def _hydrate_from_orm_records(self, db_records: Sequence[CostRecord]) -> None:
         """Rebuilds in-memory billing state and analytical engines from persisted CostRecord rows."""
         slug_by_id = self._feature_slug_by_id()
@@ -923,6 +1132,29 @@ class PlatformStateService:
             )
             self._hydrate_decisions_from_orm(list(decision_res.scalars().all()))
 
+            # Sync & hydrate organization monthly cloud budget
+            budget_res = await session.execute(
+                select(Budget)
+                .where(Budget.organization_id == self.organization_id)
+                .order_by(Budget.created_at.asc())
+            )
+            existing_budget = budget_res.scalars().first()
+            if existing_budget is not None:
+                self._hydrate_budget_from_orm(existing_budget)
+            else:
+                new_budget = self._build_default_budget_entity()
+                session.add(new_budget)
+                await session.flush()
+                self._hydrate_budget_from_orm(new_budget)
+
+            # Hydrate ingestion batch provenance history
+            batch_res = await session.execute(
+                select(ImportBatch)
+                .where(ImportBatch.organization_id == self.organization_id)
+                .order_by(ImportBatch.created_at.desc())
+            )
+            self._hydrate_import_batches_from_orm(list(batch_res.scalars().all()))
+
             return records_hydrated
 
         if session.in_transaction():
@@ -1011,6 +1243,30 @@ class PlatformStateService:
             )
             self._hydrate_decisions_from_orm(db_decisions)
 
+            # Sync & hydrate organization monthly cloud budget
+            existing_budget = session.execute(
+                select(Budget)
+                .where(Budget.organization_id == self.organization_id)
+                .order_by(Budget.created_at.asc())
+            ).scalars().first()
+            if existing_budget is not None:
+                self._hydrate_budget_from_orm(existing_budget)
+            else:
+                new_budget = self._build_default_budget_entity()
+                session.add(new_budget)
+                session.flush()
+                self._hydrate_budget_from_orm(new_budget)
+
+            # Hydrate ingestion batch provenance history
+            db_batches = list(
+                session.execute(
+                    select(ImportBatch)
+                    .where(ImportBatch.organization_id == self.organization_id)
+                    .order_by(ImportBatch.created_at.desc())
+                ).scalars().all()
+            )
+            self._hydrate_import_batches_from_orm(db_batches)
+
             return records_hydrated
 
         if session.in_transaction():
@@ -1096,6 +1352,12 @@ class PlatformStateService:
                 logger.warning("PostgreSQL upload persistence unavailable; applying in-memory only: %s", exc)
 
             self._apply_ingestion_report(report)
+            self._record_runtime_import_batch(
+                source_filename=filename,
+                file_hash=checksum,
+                report=report,
+                persisted_to_db=persisted_to_db,
+            )
 
         return self._build_ingestion_response(filename, checksum, report, persisted_to_db)
 
@@ -1104,6 +1366,13 @@ class PlatformStateService:
         checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
         report = self.ingestion_service.ingest_string(content)
         self._apply_ingestion_report(report)
+        if report.valid_rows > 0:
+            self._record_runtime_import_batch(
+                source_filename=filename,
+                file_hash=checksum,
+                report=report,
+                persisted_to_db=False,
+            )
         return self._build_ingestion_response(filename, checksum, report, persisted_to_db=False)
 
     def export_financial_audit(self, export_format: str = "json") -> Union[Dict[str, Any], str]:

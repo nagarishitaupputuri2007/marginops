@@ -214,5 +214,32 @@ def test_users_and_billing_subscription_survive_restart(tmp_path):
         assert restored_inv.approval_card.status.value == "approved"
         assert restored_inv.approval_card.reviewed_by == "cfo.persist@marginops.io"
         assert restored_inv.approval_card.review_notes == "Approved via PostgreSQL governance audit gate"
+
+        # 5. Persist updated monthly budget and verify Budget + ImportBatch survival across restart
+        with Session(engine) as session5:
+            updated_budget = state3.update_budget_sync_db(
+                session=session5,
+                monthly_limit_usd=Decimal("6250.00"),
+                alert_threshold_percent=Decimal("85.00"),
+                name="Q4 Production Budget Cap",
+            )
+            assert updated_budget["monthly_limit_usd"] == 6250.0
+            assert updated_budget["persisted_to_db"] is True
+            session5.commit()
+
+        state4 = PlatformStateService(organization_id=test_org_id)
+        with Session(engine) as session6:
+            assert state4.sync_with_db_sync(session6) is True
+
+        restored_budget = state4.get_budget_config()
+        assert restored_budget["monthly_limit_usd"] == 6250.0
+        assert restored_budget["alert_threshold_percent"] == 85.0
+        assert restored_budget["name"] == "Q4 Production Budget Cap"
+        assert restored_budget["persisted_to_db"] is True
+
+        batches = state4.get_import_batches()
+        assert len(batches) >= 1
+        assert batches[0]["persisted_to_db"] is True
+        assert len(batches[0]["file_hash"]) == 64
     finally:
         engine.dispose()

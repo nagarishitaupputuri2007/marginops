@@ -1,11 +1,12 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   API_BASE_URL,
   fetchKpiSummary,
   fetchHealth,
   fetchSpendForecast,
+  updateMonthlyBudget,
 } from '@/services/api';
 import {
   buildInfrastructureSnapshot,
@@ -27,6 +28,7 @@ import {
   CheckCircle2,
   Building,
   RefreshCw,
+  Pencil,
 } from 'lucide-react';
 
 const BADGE_STYLES: Record<HealthTone, string> = {
@@ -44,6 +46,21 @@ const TEXT_STYLES: Record<HealthTone, string> = {
 };
 
 export const DashboardPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState('');
+
+  const budgetMutation = useMutation({
+    mutationFn: (limitUsd: number) =>
+      updateMonthlyBudget({ monthly_limit_usd: limitUsd }),
+    onSuccess: () => {
+      setEditingBudget(false);
+      queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['spend-forecast'] });
+      queryClient.invalidateQueries({ queryKey: ['cache-stats'] });
+    },
+  });
+
   const {
     data: kpi,
     isLoading: kpiLoading,
@@ -199,25 +216,86 @@ export const DashboardPage: React.FC = () => {
         <div className="p-5 rounded-xl border border-zinc-800/80 bg-[#0d0e15] shadow-sm">
           <div className="flex items-center justify-between text-zinc-400 text-xs font-medium">
             <span>Monthly Budget Burn</span>
-            <Zap className="h-4 w-4 text-zinc-400" />
+            <div className="flex items-center gap-2">
+              {kpi && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBudgetDraft(String(kpi.monthly_budget));
+                    setEditingBudget((prev) => !prev);
+                  }}
+                  title="Edit monthly cloud budget ceiling"
+                  className="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition"
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>{editingBudget ? 'Cancel' : 'Edit'}</span>
+                </button>
+              )}
+              <Zap className="h-4 w-4 text-zinc-400" />
+            </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tracking-tight text-zinc-100">
-              {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : `$${kpi.mtd_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-            </span>
-            {!kpiError && kpi && (
-              <span className="text-xs text-zinc-400 font-mono">
-                / ${kpi.monthly_budget.toLocaleString('en-US')}
+          {editingBudget ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = Number(budgetDraft);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  budgetMutation.mutate(parsed);
+                }
+              }}
+              className="mt-3 flex items-center gap-2"
+            >
+              <input
+                type="number"
+                min="1"
+                step="50"
+                value={budgetDraft}
+                onChange={(e) => setBudgetDraft(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-md bg-[#12141e] border border-zinc-700 text-xs font-mono text-zinc-100 focus:outline-none"
+                aria-label="Monthly budget limit in USD"
+              />
+              <button
+                type="submit"
+                disabled={budgetMutation.isPending}
+                className="px-2.5 py-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-900 text-[11px] font-semibold shrink-0 disabled:opacity-50"
+              >
+                {budgetMutation.isPending ? 'Saving...' : 'Save'}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="text-2xl font-semibold tracking-tight text-zinc-100">
+                {kpiLoading ? '...' : kpiError || !kpi ? 'Unavailable' : `$${kpi.mtd_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </span>
-            )}
-          </div>
+              {!kpiError && kpi && (
+                <span className="text-xs text-zinc-400 font-mono">
+                  / ${kpi.monthly_budget.toLocaleString('en-US')}
+                </span>
+              )}
+            </div>
+          )}
           <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-400">
             <span>{kpi ? `${kpi.burn_rate_percent}% consumed` : 'Budget status unavailable'}</span>
-            {kpi && <span className="text-emerald-400 font-medium">Within Target</span>}
+            {kpi && (() => {
+              const alertPct = kpi.alert_threshold_percent ?? 80;
+              if (kpi.burn_rate_percent >= 100 || kpi.budget_exceeded) {
+                return <span className="text-rose-400 font-medium">Over Cap</span>;
+              }
+              if (kpi.burn_rate_percent >= alertPct) {
+                return <span className="text-amber-400 font-medium">Approaching Cap</span>;
+              }
+              return <span className="text-emerald-400 font-medium">Within Target</span>;
+            })()}
           </div>
           <div className="w-full bg-zinc-800/80 h-1.5 rounded-full mt-2 overflow-hidden">
             <div
-              className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+              className={`h-full rounded-full transition-all duration-500 ${
+                kpi && kpi.burn_rate_percent >= 100
+                  ? 'bg-rose-500'
+                  : kpi && kpi.burn_rate_percent >= (kpi.alert_threshold_percent ?? 80)
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+              }`}
               style={{ width: `${kpi ? Math.min(kpi.burn_rate_percent, 100) : 0}%` }}
             />
           </div>
@@ -235,8 +313,14 @@ export const DashboardPage: React.FC = () => {
             </span>
             {!kpiError && kpi && <span className="text-xs text-zinc-400 font-medium">Target 70%</span>}
           </div>
-          <div className="mt-2 text-[11px] text-amber-400/90 flex items-center gap-1 font-medium">
-            <span>{kpi ? 'Alert: AI Copilot RAG at 51.7%' : 'Margin metrics unavailable'}</span>
+          <div className={`mt-2 text-[11px] flex items-center gap-1 font-medium ${kpi && kpi.blended_gross_margin_percent < 70 ? 'text-amber-400/90' : 'text-emerald-400'}`}>
+            <span>
+              {kpi
+                ? kpi.blended_gross_margin_percent < 70
+                  ? 'Alert: Below 70.0% Strategic Target'
+                  : 'Meeting 70.0% Margin Target'
+                : 'Margin metrics unavailable'}
+            </span>
           </div>
         </div>
 

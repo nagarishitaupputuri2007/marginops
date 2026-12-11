@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   fetchCostAttribution,
   fetchCostExplorer,
+  fetchImportBatches,
   fetchLedgerAnalytics,
   uploadBillingFile,
   downloadAuditExport,
@@ -47,6 +48,12 @@ export const CostExplorerPage: React.FC = () => {
     queryFn: fetchLedgerAnalytics,
   });
 
+  // Fetch ingestion batch SHA-256 provenance registry
+  const { data: importBatches } = useQuery({
+    queryKey: ['import-batches'],
+    queryFn: fetchImportBatches,
+  });
+
   // Fetch paginated explorer records
   const { data: explorer, isLoading } = useQuery({
     queryKey: ['cost-explorer', selectedProvider, searchTerm, currentPage],
@@ -66,6 +73,7 @@ export const CostExplorerPage: React.FC = () => {
       setUploadResult(data);
       queryClient.invalidateQueries({ queryKey: ['cost-attribution'] });
       queryClient.invalidateQueries({ queryKey: ['cost-explorer'] });
+      queryClient.invalidateQueries({ queryKey: ['import-batches'] });
       queryClient.invalidateQueries({ queryKey: ['ledger-analytics'] });
       queryClient.invalidateQueries({ queryKey: ['unit-economics-report'] });
       queryClient.invalidateQueries({ queryKey: ['kpi-summary'] });
@@ -531,6 +539,59 @@ export const CostExplorerPage: React.FC = () => {
                     <td className="px-4 py-2.5 text-right text-zinc-400">{row.record_count}</td>
                     <td className="px-4 py-2.5 text-right text-zinc-100 font-medium">
                       ${row.total_spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Ingestion Batch SHA-256 Provenance Registry */}
+      {importBatches && importBatches.batches.length > 0 && (
+        <div className="rounded-xl border border-zinc-800/80 bg-[#0d0e15] overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-zinc-800/80 flex items-center justify-between">
+            <div>
+              <h2 className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                <FileSpreadsheet className="h-3.5 w-3.5 text-zinc-400" />
+                Ingestion Batch Provenance &amp; Idempotency Registry ({importBatches.total_batches})
+              </h2>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                SHA-256 batch checksums prevent duplicate ledger double-counting across restarts.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-zinc-300">
+              <thead className="bg-[#12141e] border-b border-zinc-800/80 text-zinc-400 uppercase tracking-wider font-medium text-[11px]">
+                <tr>
+                  <th className="px-4 py-2.5">Source File</th>
+                  <th className="px-4 py-2.5">SHA-256 Checksum</th>
+                  <th className="px-4 py-2.5">Storage</th>
+                  <th className="px-4 py-2.5 text-right">Valid Rows</th>
+                  <th className="px-4 py-2.5 text-right">Net Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/50 font-mono">
+                {importBatches.batches.slice(0, 8).map((batch) => (
+                  <tr key={batch.id} className="hover:bg-zinc-900/50 transition">
+                    <td className="px-4 py-2.5 font-sans text-zinc-200">{batch.source_filename}</td>
+                    <td className="px-4 py-2.5 text-[11px] text-zinc-400">{batch.file_hash.slice(0, 16)}…</td>
+                    <td className="px-4 py-2.5 font-sans">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] border ${
+                          batch.persisted_to_db
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                        }`}
+                      >
+                        {batch.persisted_to_db ? 'PostgreSQL' : 'Baseline CSV'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-zinc-300">{batch.valid_rows.toLocaleString()}</td>
+                    <td className="px-4 py-2.5 text-right text-zinc-100 font-medium">
+                      ${batch.net_billing_amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 ))}

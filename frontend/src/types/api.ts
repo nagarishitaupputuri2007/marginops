@@ -48,6 +48,8 @@ export interface KpiSummary {
   reconciliation_delta: string;
   is_reconciled: boolean;
   persisted_to_db?: boolean;
+  alert_threshold_percent?: number;
+  budget_persisted_to_db?: boolean;
 }
 
 export interface DailySpendPoint {
@@ -372,6 +374,8 @@ export interface SubscriptionStatus {
   last_payment_session_id: string;
   updated_at: string;
   persisted_to_db?: boolean;
+  alert_threshold_percent?: number;
+  budget_persisted_to_db?: boolean;
 }
 
 export interface CacheStats {
@@ -435,4 +439,35 @@ export interface ToolSchemaDefinition {
       required?: string[];
     };
   };
+}
+
+export interface BudgetConfig {
+  organization_id: string;
+  name: string;
+  monthly_limit_usd: number;
+  alert_threshold_percent: number;
+  mtd_spend_usd: number;
+  burn_rate_percent: number;
+  budget_exceeded: boolean;
+  period: string;
+  persisted_to_db: boolean;
+}
+
+export interface ImportBatchRecord {
+  id: string;
+  source_filename: string;
+  file_hash: string;
+  status: string;
+  valid_rows: number;
+  invalid_rows: number;
+  net_billing_amount: number;
+  currency: string;
+  persisted_to_db: boolean;
+  created_at: string;
+}
+
+export interface ImportBatchesResponse {
+  organization_id: string;
+  total_batches: number;
+  batches: ImportBatchRecord[];
 }

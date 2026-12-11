@@ -1,8 +1,10 @@
 """Cost intelligence and infrastructure spend endpoints."""
 import asyncio
 import math
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from app.core.database import AsyncSessionLocal
 from app.core.redis_cache import cache_aside, RedisCacheService
@@ -141,6 +143,45 @@ async def export_cost_audit_report(
             },
         )
     return state.export_financial_audit(export_format="json")
+
+
+class BudgetUpdateRequest(BaseModel):
+    """Payload to update monthly cloud ceiling and alert threshold."""
+    monthly_limit_usd: float = Field(..., gt=0, le=10000000)
+    alert_threshold_percent: float = Field(default=80.0, ge=10.0, le=100.0)
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+
+
+@router.get("/budget", response_model=Dict[str, Any])
+async def get_monthly_budget() -> Dict[str, Any]:
+    """Returns active monthly cloud budget ceiling and burn-rate governance status."""
+    state = PlatformStateService.get_instance()
+    return state.get_budget_config()
+
+
+@router.put("/budget", response_model=Dict[str, Any])
+async def update_monthly_budget(payload: BudgetUpdateRequest) -> Dict[str, Any]:
+    """Updates organization monthly budget cap, persists to PostgreSQL, and clears cost caches."""
+    state = PlatformStateService.get_instance()
+    updated = await state.update_budget_persistent(
+        monthly_limit_usd=Decimal(str(round(payload.monthly_limit_usd, 2))),
+        alert_threshold_percent=Decimal(str(round(payload.alert_threshold_percent, 2))),
+        name=payload.name,
+    )
+    await RedisCacheService.invalidate_namespace("costs")
+    return updated
+
+
+@router.get("/batches", response_model=Dict[str, Any])
+async def list_import_batches() -> Dict[str, Any]:
+    """Lists ingested CSV batches with SHA-256 idempotency checksums and persistence status."""
+    state = PlatformStateService.get_instance()
+    batches = state.get_import_batches()
+    return {
+        "organization_id": str(state.organization_id),
+        "total_batches": len(batches),
+        "batches": batches,
+    }
 
 
 @router.get("/cache/stats", response_model=Dict[str, Any])

@@ -5,11 +5,13 @@ import type {
   ApprovalActionCard,
   BenchmarkReport,
   BillingPlan,
+  BudgetConfig,
   CacheStats,
   CostAttributionSummary,
   CostExplorerResponse,
   CronJobStatus,
   HealthResponse,
+  ImportBatchesResponse,
   InvestigationReport,
   KpiSummary,
   LedgerAnalyticsResponse,
@@ -453,5 +455,19 @@ export async function retrieveRagKnowledge(
 
 export async function fetchInvestigationToolSchemas(): Promise<{ tools: ToolSchemaDefinition[] }> {
   const response = await apiClient.get<{ tools: ToolSchemaDefinition[] }>('/investigations/tools/schemas');
+  return response.data;
+}
+
+export async function updateMonthlyBudget(payload: {
+  monthly_limit_usd: number;
+  alert_threshold_percent?: number;
+  name?: string;
+}): Promise<BudgetConfig> {
+  const response = await apiClient.put<BudgetConfig>('/costs/budget', payload);
+  return response.data;
+}
+
+export async function fetchImportBatches(): Promise<ImportBatchesResponse> {
+  const response = await apiClient.get<ImportBatchesResponse>('/costs/batches');
   return response.data;
 }

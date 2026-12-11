@@ -92,6 +92,37 @@ def test_unit_economics_report_endpoint(client):
     )
 
 
+def test_budget_update_and_import_batches_endpoints(client):
+    """Verifies /costs/budget GET/PUT updates KPI/forecast ceilings and /costs/batches lists provenance."""
+    orig = client.get("/api/v1/costs/budget")
+    assert orig.status_code == 200
+    orig_limit = orig.json()["monthly_limit_usd"]
+
+    try:
+        upd = client.put(
+            "/api/v1/costs/budget",
+            json={"monthly_limit_usd": 7500.0, "alert_threshold_percent": 82.0},
+        )
+        assert upd.status_code == 200
+        assert upd.json()["monthly_limit_usd"] == 7500.0
+        assert upd.json()["alert_threshold_percent"] == 82.0
+
+        summary = client.get("/api/v1/costs/summary")
+        assert summary.status_code == 200
+        assert summary.json()["monthly_budget"] == 7500.0
+    finally:
+        client.put(
+            "/api/v1/costs/budget",
+            json={"monthly_limit_usd": orig_limit, "alert_threshold_percent": 80.0},
+        )
+
+    batches = client.get("/api/v1/costs/batches")
+    assert batches.status_code == 200
+    body = batches.json()
+    assert body["total_batches"] >= 1
+    assert len(body["batches"][0]["file_hash"]) == 64
+
+
 def test_anomalies_active_endpoint(client):
     """Verifies /api/v1/anomalies returns multi-cloud detected anomalies."""
     res = client.get("/api/v1/anomalies")
