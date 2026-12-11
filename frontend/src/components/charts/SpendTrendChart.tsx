@@ -103,10 +103,10 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
   return (
     <div className="space-y-2.5 select-none">
       {/* Inline Micro-Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
-            <span className="h-2 w-2 rounded-full bg-[#0d9488]" /> Total Spend
+          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-200">
+            <span className="h-2 w-2 rounded-full bg-teal-600 dark:bg-teal-400" /> Total Spend
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> AWS
@@ -119,7 +119,7 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
           </span>
         </div>
         {chart.budgetCap !== null && (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
             <span className="w-3 border-t border-dashed border-rose-500/80" />
             Daily target ${chart.budgetCap.toFixed(0)}/d
           </span>
@@ -134,8 +134,8 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0d9488" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#0d9488" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="var(--mo-chart-line)" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="var(--mo-chart-line)" stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
@@ -147,7 +147,7 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 x2={chart.width - 16}
                 y1={t.y}
                 y2={t.y}
-                stroke="#e4e4e7"
+                stroke="var(--mo-chart-grid)"
                 strokeWidth="1"
                 strokeDasharray={i === 0 ? undefined : '3 3'}
               />
@@ -155,7 +155,8 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 x={chart.padLeft - 10}
                 y={t.y + 3.5}
                 textAnchor="end"
-                className="fill-zinc-400 text-[10px] font-mono"
+                fill="var(--mo-chart-label)"
+                className="text-[10px] font-mono"
               >
                 {t.label}
               </text>
@@ -170,8 +171,7 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 x2={chart.width - 16}
                 y1={chart.budgetY}
                 y2={chart.budgetY}
-                stroke="#e11d48"
-                strokeOpacity="0.55"
+                stroke="var(--mo-chart-cap)"
                 strokeWidth="1.25"
                 strokeDasharray="4 4"
               />
@@ -179,7 +179,8 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 x={chart.width - 18}
                 y={chart.budgetY - 4}
                 textAnchor="end"
-                className="fill-rose-600/80 text-[9px] font-mono font-semibold"
+                fill="var(--mo-chart-cap)"
+                className="text-[9px] font-mono font-semibold"
               >
                 ${chart.budgetCap.toFixed(0)}/d cap
               </text>
@@ -191,7 +192,7 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
           <path
             d={chart.linePath}
             fill="none"
-            stroke="#0d9488"
+            stroke="var(--mo-chart-line)"
             strokeWidth="2.25"
             strokeLinecap="round"
           />
@@ -208,7 +209,8 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 textAnchor={
                   idx === 0 ? 'start' : idx === chart.coords.length - 1 ? 'end' : 'middle'
                 }
-                className="fill-zinc-400 text-[10px] font-mono"
+                fill="var(--mo-chart-label)"
+                className="text-[10px] font-mono"
               >
                 {item.point.date.slice(5)}
               </text>
@@ -223,12 +225,12 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
                 x2={active.x}
                 y1={chart.padTop}
                 y2={chart.baselineY}
-                stroke="#a1a1aa"
+                stroke="var(--mo-chart-crosshair)"
                 strokeWidth="1"
                 strokeDasharray="3 3"
               />
-              <circle cx={active.x} cy={active.y} r="6" fill="#0d9488" fillOpacity="0.18" />
-              <circle cx={active.x} cy={active.y} r="3.5" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+              <circle cx={active.x} cy={active.y} r="6" fill="var(--mo-chart-line)" fillOpacity="0.2" />
+              <circle cx={active.x} cy={active.y} r="3.5" fill="var(--mo-chart-line)" stroke="var(--mo-surface)" strokeWidth="1.5" />
             </g>
           )}
 
@@ -253,17 +255,17 @@ export const SpendTrendChart: React.FC<SpendTrendChartProps> = ({
         {/* Floating Tooltip Card */}
         {active && (
           <div
-            className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
+            className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 dark:border-zinc-700/80 bg-white/95 dark:bg-[#141418]/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
             style={{
               left: `${Math.min(72, Math.max(8, (active.x / chart.width) * 100 - 10))}%`,
             }}
           >
-            <div className="font-semibold text-zinc-950 mb-1">{active.point.date}</div>
-            <div className="flex items-center justify-between gap-4 text-zinc-900 font-semibold">
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50 mb-1">{active.point.date}</div>
+            <div className="flex items-center justify-between gap-4 text-zinc-900 dark:text-zinc-100 font-semibold">
               <span>Total</span>
               <span>${active.val.toFixed(2)}</span>
             </div>
-            <div className="mt-1 pt-1 border-t border-zinc-100 space-y-0.5 text-[10px] text-zinc-500">
+            <div className="mt-1 pt-1 border-t border-zinc-100 dark:border-zinc-800 space-y-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
               <div className="flex justify-between gap-3">
                 <span className="flex items-center gap-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> AWS

@@ -7,6 +7,17 @@
       name="description"
       content="MarginOps — Cloud cost attribution, product unit economics, and anomaly governance."
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('marginops-theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,11 +27,11 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M8 22V10h3.2l4.8 7.2L20.8 10H24v12h-3v-7l-4.2 6.2h-1.6L11 15v7H8z' fill='%2310b981'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090b'/%3E%3Cpath d='M6 22.5V9.5L13.2 16.8L19 10.8L26 18V22.5' fill='none' stroke='%232dd4bf' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26' cy='9.5' r='2.5' fill='%2314b8a6'/%3E%3C/svg%3E"
     />
     <title>MarginOps | Cloud Cost &amp; Margin Intelligence</title>
   </head>
-  <body class="bg-[#F6F7F9] text-slate-900 min-h-screen antialiased selection:bg-emerald-100 selection:text-emerald-950">
+  <body class="bg-[#f7f8fa] text-zinc-950 dark:bg-[#09090b] dark:text-zinc-50 min-h-screen antialiased selection:bg-teal-100 selection:text-teal-950 dark:selection:bg-teal-900/60 dark:selection:text-teal-100 transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

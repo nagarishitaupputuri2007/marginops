@@ -106,7 +106,7 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x2={chart.width - 16}
               y1={t.y}
               y2={t.y}
-              stroke="#e4e4e7"
+              stroke="var(--mo-chart-grid)"
               strokeWidth="1"
               strokeDasharray={i === 0 ? undefined : '3 3'}
             />
@@ -114,7 +114,8 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x={chart.padLeft - 10}
               y={t.y + 3.5}
               textAnchor="end"
-              className="fill-zinc-400 text-[10px] font-mono"
+              fill="var(--mo-chart-label)"
+              className="text-[10px] font-mono"
             >
               {t.label}
             </text>
@@ -122,14 +123,14 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
         ))}
 
         {/* Shaded Confidence Bands */}
-        <path d={chart.band95Path} fill="#0d9488" fillOpacity="0.08" />
-        <path d={chart.band80Path} fill="#0d9488" fillOpacity="0.15" />
+        <path d={chart.band95Path} fill="var(--mo-chart-line)" fillOpacity="0.09" />
+        <path d={chart.band80Path} fill="var(--mo-chart-line)" fillOpacity="0.16" />
 
         {/* Projected Spend Trend Line */}
         <path
           d={chart.predLinePath}
           fill="none"
-          stroke="#0d9488"
+          stroke="var(--mo-chart-line)"
           strokeWidth="2.25"
           strokeLinecap="round"
         />
@@ -145,7 +146,8 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               textAnchor={
                 idx === 0 ? 'start' : idx === chart.coords.length - 1 ? 'end' : 'middle'
               }
-              className="fill-zinc-400 text-[10px] font-mono"
+              fill="var(--mo-chart-label)"
+              className="text-[10px] font-mono"
             >
               {item.point.forecast_date.slice(5)}
             </text>
@@ -159,12 +161,12 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
               x2={active.x}
               y1={chart.padTop}
               y2={chart.baselineY}
-              stroke="#a1a1aa"
+              stroke="var(--mo-chart-crosshair)"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={active.x} cy={active.yPred} r="6" fill="#0d9488" fillOpacity="0.18" />
-            <circle cx={active.x} cy={active.yPred} r="3.5" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+            <circle cx={active.x} cy={active.yPred} r="6" fill="var(--mo-chart-line)" fillOpacity="0.2" />
+            <circle cx={active.x} cy={active.yPred} r="3.5" fill="var(--mo-chart-line)" stroke="var(--mo-surface)" strokeWidth="1.5" />
           </g>
         )}
 
@@ -187,17 +189,17 @@ export const ForecastConfidenceChart: React.FC<ForecastConfidenceChartProps> = (
 
       {active && (
         <div
-          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
+          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-zinc-200/90 dark:border-zinc-700/80 bg-white/95 dark:bg-[#141418]/95 backdrop-blur-xs px-3 py-2 shadow-lg text-[11px] font-mono"
           style={{
             left: `${Math.min(70, Math.max(8, (active.x / chart.width) * 100 - 10))}%`,
           }}
         >
-          <div className="font-semibold text-zinc-950 mb-1">{active.point.forecast_date}</div>
-          <div className="flex justify-between gap-4 text-teal-700 font-semibold">
+          <div className="font-semibold text-zinc-950 dark:text-zinc-50 mb-1">{active.point.forecast_date}</div>
+          <div className="flex justify-between gap-4 text-teal-700 dark:text-teal-400 font-semibold">
             <span>Projected</span>
             <span>${Number(active.point.predicted_amount).toFixed(2)}</span>
           </div>
-          <div className="mt-1 pt-1 border-t border-zinc-100 text-[10px] text-zinc-500 space-y-0.5">
+          <div className="mt-1 pt-1 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-500 dark:text-zinc-400 space-y-0.5">
             <div>
               80% Band: ${Number(active.point.lower_bound_80).toFixed(0)} – $
               {Number(active.point.upper_bound_80).toFixed(0)}
