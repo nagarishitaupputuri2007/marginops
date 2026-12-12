@@ -48,19 +48,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center p-6 text-slate-900">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 text-center space-y-4 shadow-sm">
-            <div className="h-10 w-10 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto">
+        <div className="min-h-screen bg-[#f7f8fa] dark:bg-[#09090b] flex items-center justify-center p-6 text-zinc-950 dark:text-zinc-50">
+          <div className="bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-xl max-w-md w-full p-6 text-center space-y-4 shadow-sm">
+            <div className="h-10 w-10 rounded-full bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center text-rose-600 mx-auto">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Unable to display this view</h2>
-              <p className="text-xs text-slate-600 mt-1">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Unable to display this view</h2>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
                 A rendering error occurred. Reload the view to recover cleanly.
               </p>
             </div>
             {this.state.error && (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600 text-left overflow-x-auto">
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono text-zinc-600 dark:text-zinc-300 text-left overflow-x-auto">
                 {this.state.error.message}
               </div>
             )}

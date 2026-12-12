@@ -324,11 +324,11 @@ export const OperationsPage: React.FC = () => {
                   <select
                     value={connProvider}
                     onChange={(e) => setConnProvider(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100"
+                    className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100"
                   >
-                    <option value="AWS">AWS (IAM CUR)</option>
-                    <option value="GCP">GCP (BigQuery)</option>
-                    <option value="AZURE">Azure (Cost Export)</option>
+                    <option value="AWS">AWS · CUR</option>
+                    <option value="GCP">GCP · BigQuery</option>
+                    <option value="AZURE">Azure · Export</option>
                   </select>
                 </div>
                 <div>
@@ -644,7 +644,7 @@ export const OperationsPage: React.FC = () => {
                 annotations?.map((ann) => (
                   <div
                     key={ann.id}
-                    className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 flex items-start justify-between gap-4 text-xs"
+                    className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/60 flex items-start justify-between gap-4 text-xs"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -802,7 +802,7 @@ export const OperationsPage: React.FC = () => {
                 jobs?.map((job) => (
                   <div
                     key={job.job_id}
-                    className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 flex flex-col justify-between space-y-3"
+                    className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/60 flex flex-col justify-between space-y-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">

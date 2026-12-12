@@ -113,7 +113,7 @@ export const CostExplorerPage: React.FC = () => {
               setUploadResult(null);
               setShowUploadModal(true);
             }}
-            className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-xs font-medium text-white flex items-center gap-2 transition shadow-2xs"
+            className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-xs font-medium text-white dark:text-zinc-950 flex items-center gap-2 transition shadow-2xs"
           >
             <UploadCloud className="h-3.5 w-3.5" />
             Import Billing CSV
@@ -251,7 +251,7 @@ export const CostExplorerPage: React.FC = () => {
           {attribution?.by_feature.map((feat) => (
             <div
               key={feat.feature_id}
-              className="p-4 rounded-xl bg-zinc-50/80 border border-zinc-200/80 dark:border-zinc-800/90 flex flex-col justify-between"
+              className="p-4 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/75 border border-zinc-200/80 dark:border-zinc-800/90 flex flex-col justify-between"
             >
               <div>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium block truncate">
@@ -271,9 +271,9 @@ export const CostExplorerPage: React.FC = () => {
                     {feat.share_percent}%
                   </span>
                 </div>
-                <div className="w-full bg-zinc-200/80 h-1.5 rounded-full overflow-hidden">
+                <div className="w-full bg-zinc-200/80 dark:bg-zinc-800 h-1.5 rounded-full overflow-hidden">
                   <div
-                    className="bg-teal-700 h-full rounded-full"
+                    className="bg-teal-600 dark:bg-teal-400 h-full rounded-full"
                     style={{ width: `${feat.share_percent}%` }}
                   />
                 </div>

@@ -357,7 +357,7 @@ export const InvestigatorPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={ragLoading}
-                    className="px-3 py-1.5 rounded-md bg-zinc-950 hover:bg-zinc-800 text-xs font-medium text-white transition disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-md bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-xs font-medium text-white dark:text-zinc-950 transition disabled:opacity-50"
                   >
                     {ragLoading ? '...' : 'Retrieve'}
                   </button>
@@ -510,7 +510,7 @@ export const InvestigatorPage: React.FC = () => {
                 </div>
 
                 {/* Detail Sub-Tabs */}
-                <div className="px-6 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 flex gap-6 text-xs font-medium">
+                <div className="px-6 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/60 flex gap-6 text-xs font-medium">
                   {[
                     { key: 'overview', label: 'Approval & Remediation' },
                     { key: 'evidence', label: `Evidence & Hypotheses (${activeReport.evidence.length})` },
@@ -522,7 +522,7 @@ export const InvestigatorPage: React.FC = () => {
                       onClick={() => setDetailTab(tab.key as any)}
                       className={`py-3 border-b-2 transition ${
                         detailTab === tab.key
-                          ? 'border-zinc-900 text-zinc-900 dark:text-zinc-100 font-semibold'
+                          ? 'border-zinc-900 dark:border-zinc-100 text-zinc-900 dark:text-zinc-100 font-semibold'
                           : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800'
                       }`}
                     >
