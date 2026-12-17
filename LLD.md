@@ -255,7 +255,7 @@ def compute_audit_hash(
 
 ---
 
-## 5. Verification & Test Suite Matrix (132 Tests)
+## 5. Verification & Test Suite Matrix (200 Tests)
 
 | Test Module | Tests | Verifications & Constraints Enforced |
 | :--- | :---: | :--- |
@@ -265,10 +265,11 @@ def compute_audit_hash(
 | `test_forecasting.py` | 3 | Holt's double exponential smoothing, 80% & 95% confidence bands, budget risk. |
 | `test_investigator.py` | 10 | Bounded read-only tools, 5-step investigative protocol, SHA-256 cryptographic audit seal integrity. |
 | `test_api_endpoints.py` | 9 | FastAPI REST API integration tests across all route endpoints. |
-| `test_billing_ingestion.py` | 10 | Multi-cloud CSV parsing, error handling, provider normalization. |
+| `test_billing_ingestion.py` | 12 | Normalized CSV, native AWS CUR, Azure Cost, and GCP BigQuery parsing, error isolation, provider normalization. |
 | `test_billing_generator.py` | 9 | Deterministic 120-day synthetic dataset generation. |
 | `test_cost_persistence.py` | 10 | PostgreSQL ACID transactions, SHA-256 batch idempotency. |
 | `test_telemetry_schemas.py` | 19 | PyMongo Async schemas, token usage validations, UTC conversions. |
 | `test_tenant_integrity.py` | 7 | Cross-tenant rejection, composite foreign keys integrity. |
 | `test_health.py` | 3 | Multi-tier health check degradation contracts. |
-| **Total** | **132** | **100% Passing in 2.27s** |
+| Additional Hardening Suites (Auth, Cache, Rate Limiter, WebSockets, RAG, Eval, SQL/Mongo, SaaS, Rubric) | 68 | JWT/RBAC, OAuth/Scheduler, L1/L2 Redis, HTTP 429, WebSockets, RAG cosine retrieval, LLM evals, SQL JOIN/Mongo CRUD, Stripe webhooks, SSR & function calling. |
+| **Total** | **200** | **100% Passing in 14.40s** |

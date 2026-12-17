@@ -38,7 +38,7 @@ MarginOps solves these challenges through **deterministic cost attribution** (ut
 ## 4. Key Functional Requirements & Capabilities
 
 ### 4.1. Ingestion & Normalized Financial Ledger (PostgreSQL 16)
-- **Multi-Cloud Ingestion**: Ingests normalized billing exports from AWS, GCP, and Azure including line-item usage types, quantities, units of measurement, and raw resource tags.
+- **Multi-Cloud Ingestion**: Auto-detects and ingests native billing exports from AWS CUR (`AWSCURBillingParser`), GCP BigQuery (`GCPBillingParser`), Azure Cost Management (`AzureBillingParser`), and normalized multi-cloud CSVs (`NormalizedBillingParser`), including line-item usage types, quantities, units of measurement, and raw resource tags.
 - **Credit & Refund Symmetry**: Automatically detects and symmetrically preserves cloud provider enterprise credits, promotional grants, and SLA outage refunds as negative billing amounts without corrupting arithmetic integrity.
 - **SHA-256 Idempotency**: Guarantees that duplicate uploads of the same billing batch are rejected using content-hashed idempotency verification.
 - **Strict Tenant Isolation**: Enforces tenant boundaries via composite foreign keys `(organization_id, id)` across all relational domain entities (`CostRecord`, `ProductFeature`, `CostCenter`, `AllocationRule`, `Budget`).

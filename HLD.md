@@ -104,7 +104,7 @@ sequenceDiagram
 ```
 
 ### 3.1. Ingestion Normalization
-The ingestion pipeline processes multi-cloud line items from AWS Cost & Usage Reports (CUR), GCP Cloud Billing, and Azure Cost Management into a single canonical data structure (`ParsedBillingRecord`):
+The ingestion pipeline processes multi-cloud line items from AWS Cost & Usage Reports (CUR), GCP Cloud Billing BigQuery exports, Azure Cost Management exports, and normalized multi-cloud CSVs into a single canonical data structure (`ParsedBillingRecord`) via auto-detected parser adapters (`AWSCURBillingParser`, `GCPBillingParser`, `AzureBillingParser`, `NormalizedBillingParser`):
 - Canonical provider normalization: `"Amazon Web Services"` $\rightarrow$ `"AWS"`, `"Google Cloud"` $\rightarrow$ `"GCP"`, `"Microsoft Azure"` $\rightarrow$ `"Azure"`.
 - Monetary values stored strictly as exact 4-decimal `Decimal` instances (`Numeric(18, 4)`).
 - Symmetrical handling of credits, rebates, and SLA discounts as negative billing amounts.

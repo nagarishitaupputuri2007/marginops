@@ -1,6 +1,6 @@
 # MarginOps — Autonomous FinOps & Product Economics Platform
 
-[![Tests](https://img.shields.io/badge/tests-134%20passed-brightgreen.svg)](#test-suite--quality-gate)
+[![Tests](https://img.shields.io/badge/tests-200%20passed-brightgreen.svg)](#test-suite--quality-gate)
 [![Architecture](https://img.shields.io/badge/architecture-Microservices%20%7C%20Polyglot%20Ledger-blue.svg)](#system-architecture)
 [![Reconciliation](https://img.shields.io/badge/reconciliation-%CE%94%20%3D%20%240.0000%20(100%25)-success.svg)](#1-deterministic-cost-attribution-engine-hare-niemeyer)
 [![Anomaly Detection](https://img.shields.io/badge/recall-100%25%20(5%2F5%20Ground%20Truth)-teal.svg)](#3-statistical-anomaly-detection--holts-spend-forecasting)
@@ -115,7 +115,7 @@ marginops/
 │   │   ├── core/                # System settings, security, logging
 │   │   ├── models/              # Polyglot schemas (SQLAlchemy, Pydantic, Mongo)
 │   │   └── services/            # Pure calculation & attribution engines
-│   └── tests/                   # 134 automated unit, integration, and benchmark tests
+│   └── tests/                   # 200 automated unit, integration, and benchmark tests
 ├── frontend/
 │   ├── Dockerfile               # Multi-stage Node 22 build + Nginx alpine
 │   ├── nginx.conf               # SPA routing & reverse proxy configuration
@@ -168,7 +168,7 @@ python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
 pip install -e .
 
-# Run all 134 tests
+# Run all 200 tests
 pytest -v
 
 # Start FastAPI development server
@@ -190,7 +190,7 @@ npm run dev     # Starts development server at http://localhost:5173
 MarginOps maintains a strict zero-regression quality standard. All financial algorithms and API contracts are validated by an automated test harness:
 
 ```bash
-======================= 134 passed in 2.67s ========================
+======================= 200 passed in 14.40s ========================
 ```
 
 | Test Category | Suite File | Test Count | Assertion Focus |
@@ -201,7 +201,7 @@ MarginOps maintains a strict zero-regression quality standard. All financial alg
 | **Spend Forecasting** | `test_forecasting.py` | 3 | Holt's linear smoothing, 80% & 95% analytical bands |
 | **AI Investigator** | `test_investigator.py` | 10 | Bounded tools, forensic citations, SHA-256 seal |
 | **API Endpoints** | `test_api_endpoints.py` | 11 | REST contracts, CSV upload, financial audit export |
-| **Telemetry & Ingestion**| `test_telemetry_schemas.py` | 22 | FOCUS 1.0 schema, synthetic billing generator |
+| **Telemetry & Ingestion**| `test_telemetry_schemas.py`, `test_billing_ingestion.py` | 34 | FOCUS 1.0 schema, AWS CUR, Azure Cost, GCP BigQuery & normalized CSV |
 | **Tenant Integrity** | `test_tenant_integrity.py` | 7 | Cross-tenant data isolation & partition boundaries |
 
 ---

@@ -208,3 +208,78 @@ def test_custom_parser_registration(service):
     report = service.ingest_string(custom_csv)
     assert report.valid_rows == 1
     assert report.net_billing_amount == Decimal("99.9900")
+
+
+# ==============================================================================
+# 7. Native Cloud Export Parsers (AWS CUR, Azure Cost, GCP BigQuery)
+# ==============================================================================
+
+def test_aws_cur_parser_valid_and_credit_rows(service):
+    """Confirms AWSCURBillingParser parses native AWS CUR exports including credits."""
+    aws_csv = """lineItem/UsageStartDate,lineItem/UsageAccountId,lineItem/ProductCode,lineItem/ResourceId,lineItem/UsageType,lineItem/UsageAmount,pricing/Unit,pricing/Currency,lineItem/UnblendedCost
+2026-08-01T00:00:00Z,123456789012,AmazonEC2,i-0abc123,BoxUsage:c6i.2xlarge,24.0000,Hrs,USD,16.3200
+2026-08-01T00:00:00Z,123456789012,AmazonEC2,i-0abc123,Credit,-2.5000,Hrs,USD,-2.5000
+"""
+    report = service.ingest_string(aws_csv)
+
+    assert report.total_rows == 2
+    assert report.valid_rows == 2
+    assert report.invalid_rows == 0
+    assert report.total_positive_charges == Decimal("16.3200")
+    assert report.total_credits == Decimal("-2.5000")
+    assert report.net_billing_amount == Decimal("13.8200")
+    assert report.records[0].cloud_provider == "AWS"
+    assert report.records[0].service_id == "AmazonEC2"
+    assert report.records[1].is_credit is True
+
+
+def test_aws_cur_parser_malformed_row(service):
+    """Confirms AWSCURBillingParser isolates invalid rows without failing valid ones."""
+    aws_csv = """lineItem/UsageStartDate,lineItem/UsageAccountId,lineItem/ProductCode,lineItem/UnblendedCost,pricing/Currency
+bad-date,123456789012,AmazonS3,5.00,USD
+2026-08-02T00:00:00Z,123456789012,AmazonS3,5.25,USD
+"""
+    report = service.ingest_string(aws_csv)
+
+    assert report.total_rows == 2
+    assert report.valid_rows == 1
+    assert report.invalid_rows == 1
+    assert len(report.errors) == 1
+    assert report.errors[0].row_number == 2
+    assert report.net_billing_amount == Decimal("5.2500")
+
+
+def test_azure_cost_parser_valid_and_invalid_rows(service):
+    """Confirms AzureBillingParser parses native Azure Cost Management exports."""
+    azure_csv = """Date,SubscriptionId,MeterCategory,MeterName,ResourceId,Quantity,UnitOfMeasure,CostInBillingCurrency,BillingCurrency
+2026-08-03,sub-prod-01,Azure OpenAI,GPT-4o Tokens,/subscriptions/sub-prod-01/rg/openai,1420.0000,1K Tokens,7.1000,USD
+2026-08-03,sub-prod-01,Storage,LRS Data,/subscriptions/sub-prod-01/rg/blob,10.0000,GB,not-a-number,USD
+"""
+    report = service.ingest_string(azure_csv)
+
+    assert report.total_rows == 2
+    assert report.valid_rows == 1
+    assert report.invalid_rows == 1
+    assert report.records[0].cloud_provider == "Azure"
+    assert report.records[0].service_id == "Azure OpenAI"
+    assert report.records[0].billing_amount == Decimal("7.1000")
+    assert report.errors[0].row_number == 3
+
+
+def test_gcp_export_parser_valid_and_credit_rows(service):
+    """Confirms GCPBillingParser parses native GCP BigQuery exports including credits."""
+    gcp_csv = """usage_start_time,project.id,service.description,sku.description,usage.amount,usage.unit,cost,currency
+2026-08-04T00:00:00Z,proj-finops-prod,BigQuery,Analysis,1.8500,tebibytes,11.5625,USD
+2026-08-04T00:00:00Z,proj-finops-prod,BigQuery,Sustained Use Credit,0,tebibytes,-1.5625,USD
+"""
+    report = service.ingest_string(gcp_csv)
+
+    assert report.total_rows == 2
+    assert report.valid_rows == 2
+    assert report.invalid_rows == 0
+    assert report.records[0].cloud_provider == "GCP"
+    assert report.records[0].service_id == "BigQuery"
+    assert report.records[1].is_credit is True
+    assert report.net_billing_amount == Decimal("10.0000")
+
+
