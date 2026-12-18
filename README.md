@@ -1,22 +1,30 @@
-# MarginOps — Autonomous FinOps & Product Economics Platform
+# MarginOps — Enterprise FinOps & Product Unit Economics Platform
 
-[![Tests](https://img.shields.io/badge/tests-200%20passed-brightgreen.svg)](#test-suite--quality-gate)
-[![Architecture](https://img.shields.io/badge/architecture-Microservices%20%7C%20Polyglot%20Ledger-blue.svg)](#system-architecture)
+[![Backend Tests](https://img.shields.io/badge/backend%20tests-200%20passed-brightgreen.svg)](#test-suite--quality-gate)
+[![Frontend Tests](https://img.shields.io/badge/frontend%20tests-vitest%20%2B%20unit%20passed-brightgreen.svg)](#test-suite--quality-gate)
+[![Architecture](https://img.shields.io/badge/architecture-Multi--Tenant%20%7C%20Polyglot%20Ledger-blue.svg)](#system-architecture)
 [![Reconciliation](https://img.shields.io/badge/reconciliation-%CE%94%20%3D%20%240.0000%20(100%25)-success.svg)](#1-deterministic-cost-attribution-engine-hare-niemeyer)
 [![Anomaly Detection](https://img.shields.io/badge/recall-100%25%20(5%2F5%20Ground%20Truth)-teal.svg)](#3-statistical-anomaly-detection--holts-spend-forecasting)
 [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey.svg)](LICENSE)
 
-> **MarginOps** is an enterprise-grade multi-cloud infrastructure cost intelligence, FinOps attribution, and real-time product economics platform. It transforms fragmented, multi-cloud billing line items (AWS, GCP, Azure) and distributed application telemetry into an audit-sealed unit economics ledger, statistical anomaly detections with Holt's linear trend forecasts, and governed AI-led incident remediation.
+> **MarginOps** is a commercial-grade multi-cloud cost intelligence, SaaS unit economics, and governed FinOps remediation platform. It transforms native AWS CUR, GCP BigQuery, Azure Cost Management, and normalized FOCUS billing exports plus product telemetry into an audit-sealed unit economics ledger ($\Delta = \$0.0000$), statistical anomaly alerts with Holt's trend forecasts, and a RAG-grounded AI Investigator that opens remediation pull requests under cryptographic human approval.
+
+---
+
+## Live Deployment
+
+* **Web Application (Vercel)**: [https://marginops-ai.vercel.app](https://marginops-ai.vercel.app)
+* **REST API & OpenAPI Docs (Render)**: [https://marginops-api.onrender.com/docs](https://marginops-api.onrender.com/docs)
 
 ---
 
 ## Executive Summary & Value Proposition
 
-Traditional cloud cost dashboards (e.g. AWS Cost Explorer, Datadog Cloud Cost Management) report aggregate infrastructure spend, leaving engineering and finance leaders with three critical blind spots:
+Traditional cloud billing dashboards report aggregate infrastructure spend, leaving engineering and finance teams with three critical blind spots:
 
-1. **The Shared-Cost Attribution Problem**: Multi-tenant clusters (Kubernetes worker pools, shared RDS databases, central vector stores) cannot be cleanly allocated to customer contracts or product features, resulting in accounting drift and floating-point penny leakage.
-2. **The Unit Economics Disconnect**: Finance sees raw dollar spend; engineering sees request counts and token volume. MarginOps mathematically fuses distributed telemetry with billing data to compute real-time **Cost per 1k Requests** and **Cost per 1M LLM Tokens** against recognized revenue.
-3. **Reactive Alert Fatigue & Destructive AI Risks**: Traditional threshold alerts fire hours after budget overruns occur. MarginOps deploys dual-window statistical anomaly detection (Modified Z-Score + Holt's forecasting) paired with a **Bounded Read-Only AI Investigator** whose remediation proposals require cryptographic human approval.
+1. **The Shared-Cost Attribution Problem**: Multi-tenant clusters, shared databases, and vector stores cannot be split across product lines with floating-point division without penny leakage. MarginOps guarantees **100% conservation of money** ($\Delta = \$0.0000$).
+2. **The Unit Economics Disconnect**: Finance tracks dollars; engineering tracks API requests and LLM tokens. MarginOps fuses telemetry with cloud COGS to surface live **Cost per 1k Requests**, **Cost per 1M Tokens**, and **Feature Gross Margin** vs target thresholds.
+3. **Reactive Alert Fatigue & Uncontrolled AI**: MarginOps pairs dual-window Modified Z-Score anomaly detection and Holt's exponential smoothing forecasts with a **Bounded Read-Only AI Investigator**, SSE streaming Copilot, GitOps Terraform/Policy PR generation, and SHA-256 human approval seals.
 
 ---
 
@@ -24,76 +32,64 @@ Traditional cloud cost dashboards (e.g. AWS Cost Explorer, Datadog Cloud Cost Ma
 
 ```
                            +--------------------------------------------------------+
-                           |           MarginOps High-Density React 19 UI           |
-                           |   (Vite, TypeScript, Tailwind CSS 4, Lucide Icons)     |
+                           |     MarginOps SaaS UI (React 19, Vite, Tailwind 4)     |
+                           |   Daylight & Obsidian Night Mode · Cmd+K · SVG Charts  |
                            +---------------------------+----------------------------+
-                                                       | REST API / JSON
+                                                       | REST + SSE + WebSocket
                                                        v
 +---------------------------------------------------------------------------------------------------+
-|                                MarginOps Core FastAPI Backend                                     |
+|                             MarginOps Multi-Tenant FastAPI Backend                                |
 |                                                                                                   |
 |  +-------------------------+  +--------------------------+  +----------------------------------+  |
-|  | Multi-Cloud Ingestion   |  | Hare-Niemeyer Ledger     |  | Unit Economics & Margins         |  |
-|  | - AWS CUR 2.0 / FOCUS   |  | - Largest Remainder      |  | - Cost per 1k Requests           |  |
-|  | - GCP BigQuery Export   |  | - Absolute Conservation  |  | - Cost per 1M Tokens             |  |
-|  | - Azure Cost Management |  | - Zero Penny Leakage     |  | - Gross Margin Health Matrix     |  |
+|  | Native Multi-Cloud      |  | Hare-Niemeyer Ledger     |  | Unit Economics & Margins         |  |
+|  | - AWS CUR / GCP BQ      |  | - Largest Remainder      |  | - Cost per 1k Requests           |  |
+|  | - Azure Cost Export     |  | - SHA-256 Idempotency    |  | - Cost per 1M LLM Tokens         |  |
+|  | - Plan Quota Guards     |  | - Zero Penny Leakage     |  | - Gross Margin Health Matrix     |  |
 |  +-------------------------+  +--------------------------+  +----------------------------------+  |
 |                                                                                                   |
 |  +-------------------------------------+  +----------------------------------------------------+  |
-|  | Statistical Radar & Holt Forecast   |  | Governed AI Investigator Agent                     |  |
-|  | - Modified Z-Score Dual-Window     |  | - Read-Only Forensic Tool Harness                  |  |
-|  | - Holt's Double Exponential Trend   |  | - Automated 5-Step Diagnostic Loop                 |  |
-|  | - 80% & 95% Analytical Intervals    |  | - SHA-256 Governed Human Approval Gate             |  |
+|  | Statistical Radar & Holt Forecast   |  | Governed AI Investigator & GitOps PR Dispatcher    |  |
+|  | - Modified Z-Score Dual-Window     |  | - RAG Cosine Vector Store + Tool Schemas           |  |
+|  | - Holt's Double Exponential Trend   |  | - SSE Token Streaming & Prompt Injection Defense   |  |
+|  | - 80% & 95% Confidence Intervals    |  | - SHA-256 Approval Gate + GitHub PR Creation       |  |
 |  +-------------------------------------+  +----------------------------------------------------+  |
 +---------------------------------------------------------------------------------------------------+
                                                        |
                                                        v
 +---------------------------------------------------------------------------------------------------+
-|                                  Polyglot Persistence Layer                                       |
-|  +------------------------------+  +------------------------------+  +-------------------------+  |
-|  | PostgreSQL 16                |  | MongoDB 7.0                  |  | Redis 7.2               |  |
-|  | Relational Ledger, Tenants,  |  | Raw Normalized Billing Items |  | In-Memory Cache, Metric |  |
-|  | Invoices & Audit Log (ACID)  |  | & Polymorphic Telemetry      |  | Aggregates & Rate Limits|  |
-|  +------------------------------+  +------------------------------+  +-------------------------+  |
+|                                  Polyglot Persistence & Integrations                              |
+|  +-------------------------+  +-------------------------+  +---------------+  +----------------+  |
+|  | PostgreSQL 16 (ACID)    |  | MongoDB 7.0             |  | Redis 7.2     |  | External APIs  |  |
+|  | Orgs, Users, Budgets,   |  | Telemetry Annotations & |  | Cache-Aside,  |  | Stripe, Slack, |  |
+|  | Billing, Connectors     |  | Aggregation Pipelines   |  | Celery Queue  |  | Google/GitHub  |  |
+|  +-------------------------+  +-------------------------+  +---------------+  +----------------+  |
 +---------------------------------------------------------------------------------------------------+
 ```
 
 ---
 
-## Core Engineering & Mathematical Innovations
+## Core Engineering & Product Capabilities
 
 ### 1. Deterministic Cost Attribution Engine (Hare-Niemeyer)
-Standard proportional cost allocation using floating-point division produces rounding errors where $\sum \text{allocated}_i \ne \text{source\_cost}$. 
-
-MarginOps implements the **Hare-Niemeyer (Largest Remainder) algorithm** over arbitrary precision `Decimal` numbers:
-1. Computes exact integer base allocations: $\lfloor w_i \times S \rfloor$ (in sub-cents, 4 decimal places).
-2. Computes remainders: $r_i = (w_i \times S) - \lfloor w_i \times S \rfloor$.
-3. Sorts fractions descending and distributes the remaining discrepancy one sub-cent at a time:
+Standard proportional allocation using floating-point division causes rounding drift ($\sum \text{allocated}_i \ne \text{source\_cost}$). MarginOps implements **Hare-Niemeyer (Largest Remainder)** over `Decimal` values to 4 decimal places:
 $$\Delta = \text{Source Spend} - \sum_{i=1}^{N} \text{Allocated}_i \equiv \$0.0000$$
 
-### 2. Unit Economics & Telemetry Fusion Engine
-MarginOps normalizes disparate telemetry streams (REST API ingress counts, Vector DB query loads, LLM prompt/completion token consumption) and fuses them with daily allocated infrastructure costs:
-* **Cost per 1,000 API Requests ($/kReq)**: Direct compute and ingress cost attributed per feature workload.
-* **Cost per 1M LLM Tokens ($/MTok)**: Blended model inference spend across Bedrock, Azure OpenAI, and Anthropic.
-* **Feature Gross Margin Categorization**: Real-time evaluation into health tiers:
-  - `HEALTHY` ($\ge 65\%$)
-  - `WARNING` ($40\% - 64\%$)
-  - `CRITICAL` ($0\% - 39\%$)
-  - `NEGATIVE` ($< 0\%$, feature losing money)
-  - `NO_REVENUE` (Internal platform overhead)
+### 2. Multi-Tenant Isolation, RBAC, Cloud Connectors & Native Billing Parsers
+* **Native Format Ingestion**: Dedicated parsers (`aws_cur.py`, `gcp_export.py`, `azure_cost.py`, `normalized.py`) ingest AWS CUR, GCP BigQuery, Azure Cost Management, and normalized FOCUS CSV exports with SHA-256 duplicate protection.
+* **Tenant Isolation & RBAC**: JWT Bearer auth (`FINOPS_ADMIN`, `FINOPS_ENGINEER`, `FINANCE_VIEWER`), organization-scoped `PlatformStateService.for_organization(...)`, and optional strict `REQUIRE_AUTH` gate.
+* **Cloud Billing Connectors & Plan Quotas**: Link AWS cross-account IAM Role ARNs, GCP BigQuery exports, or Azure Cost containers under `/api/v1/connectors`, persisted in PostgreSQL `cloud_accounts` with Stripe plan quota enforcement (`starter`: 1 account, `growth`: 5, `enterprise`: 50 -> HTTP `402 Payment Required` on overrun).
+* **Stripe & OAuth2**: Live Stripe Checkout session creation (`STRIPE_SECRET_KEY`), `Stripe-Signature` (`t=...,v1=...`) HMAC verification, and real Google Workspace / GitHub OAuth2 code-to-token exchange.
 
 ### 3. Statistical Anomaly Detection & Holt's Spend Forecasting
-* **Dual-Window Robust Z-Score**: Evaluates short-term spend deviations (7-day window) against baseline variance (30-day window) using the Median Absolute Deviation (MAD), resilient to historical outliers:
+* **Dual-Window Robust Z-Score**: Median Absolute Deviation (MAD) scoring across 7-day vs 30-day baselines:
 $$M_i = \frac{0.6745 \times (x_i - \tilde{x})}{\text{MAD}}$$
-* **Holt's Linear Exponential Smoothing**: Generates multi-day spend trajectories incorporating both baseline level ($L_t$) and trend trajectory ($T_t$):
-$$L_t = \alpha Y_t + (1 - \alpha)(L_{t-1} + T_{t-1})$$
-$$T_t = \beta (L_t - L_{t-1}) + (1 - \beta) T_{t-1}$$
+* **Holt's Linear Exponential Smoothing**: 30-day forecast with 80% and 95% analytical intervals:
 $$\hat{Y}_{t+h} = L_t + h T_t \pm z \cdot \hat{\sigma}_e \sqrt{h}$$
-* Evaluated against a rigorous 5-scenario ground-truth benchmark suite with **100% precision and recall**.
+* Evaluated at **100% recall** (`5/5` scenarios) against `data/evaluation/ground_truth_anomalies.json`.
 
-### 4. Evidence-Led AI Investigator with Cryptographic Human Approval
-* **Bounded Read-Only Tools**: The AI Agent is equipped strictly with inspection tools (`query_cost_ledger`, `fetch_telemetry_metrics`, `correlate_deployment_events`, `calculate_unit_margin_impact`). It possesses zero write permissions to cloud infrastructure.
-* **Cryptographic Human Approval Gate**: When an anomaly requires mitigation, the agent generates an actionable Terraform/CLI remediation plan. Execution requires an authenticated human engineer signature, verified via an immutable SHA-256 payload digest.
+### 4. AI Investigator, Streaming Copilot & GitOps PR Dispatch
+* **Evidence-Led Diagnostics**: Read-only tools + RAG knowledge base (`POST /api/v1/investigations/rag/retrieve`) + real-time SSE token streaming (`POST /api/v1/investigations/chat/stream`) with prompt injection defense.
+* **Governed Approval & GitOps PRs**: Human engineers approve/reject/dismiss remediation plans (sealed with SHA-256 digests in PostgreSQL) and dispatch Terraform / Agent Policy GitHub Pull Requests (`POST /api/v1/investigations/{id}/dispatch-pr`).
 
 ---
 
@@ -101,63 +97,50 @@ $$\hat{Y}_{t+h} = L_t + h T_t \pm z \cdot \hat{\sigma}_e \sqrt{h}$$
 
 ```
 marginops/
-├── PRD.md                       # Certified Product Requirements Document
-├── HLD.md                       # Certified High-Level Architecture Design
-├── LLD.md                       # Certified Low-Level Technical Specification
-├── README.md                    # Platform Overview & Engineering Documentation
+├── PRD.md / HLD.md / LLD.md     # Certified Product & Architecture Specifications
+├── README.md                    # Platform Overview & Documentation
+├── render.yaml                  # Turnkey Render Cloud Blueprint
 ├── docker-compose.yml           # Full-stack multi-container orchestration
+├── data/
+│   ├── evaluation/              # 5-scenario anomaly benchmark manifest
+│   └── synthetic/               # 120d multi-cloud CSV + 6-row demo_incident_drop.csv
 ├── backend/
-│   ├── Dockerfile               # Multi-stage Python 3.13 production image
-│   ├── pyproject.toml           # Poetry / Pip dependencies & test config
+│   ├── Dockerfile               # Python 3.13 production container
+│   ├── pyproject.toml           # Dependencies & pytest configuration
 │   ├── app/
-│   │   ├── main.py              # FastAPI application factory & CORS
-│   │   ├── api/v1/endpoints/    # REST routes (costs, unit_economics, anomalies, etc.)
-│   │   ├── core/                # System settings, security, logging
-│   │   ├── models/              # Polyglot schemas (SQLAlchemy, Pydantic, Mongo)
-│   │   └── services/            # Pure calculation & attribution engines
-│   └── tests/                   # 200 automated unit, integration, and benchmark tests
+│   │   ├── main.py              # FastAPI app factory, CORS, sliding-window rate limiter
+│   │   ├── api/v1/endpoints/    # auth, billing, connectors, costs, unit_economics, anomalies, forecasting, investigations, telemetry, scheduler, ssr
+│   │   ├── core/                # config, auth_deps (RBAC/tenant), database, mongo, redis, security
+│   │   ├── models/              # SQLAlchemy + Mongo schemas (User, CloudAccount, Budget, CostRecord, ImportBatch, BillingSubscription, etc.)
+│   │   ├── services/            # Attribution, Native Parsers, Connectors, GitOps PRs, Investigator, Forecasting
+│   │   └── workers/             # Background cron scheduler & Celery tasks
+│   └── tests/                   # 200 automated unit, integration, persistence & SaaS hardening tests
 ├── frontend/
 │   ├── Dockerfile               # Multi-stage Node 22 build + Nginx alpine
-│   ├── nginx.conf               # SPA routing & reverse proxy configuration
-│   ├── package.json             # React 19, TypeScript, Tailwind CSS 4
-│   └── src/
-│       ├── App.tsx              # Root router & notification toast provider
-│       ├── components/          # Reusable UI cards, tables, charts
-│       ├── pages/               # 5 Primary Views (Dashboard, CostExplorer, etc.)
-│       └── services/api.ts      # Typed client with live backend endpoints
-├── docs/                        # Architecture specs and Viva examination scripts
-└── scripts/                     # Turnkey launch and validation automation
+│   ├── vercel.json              # SPA routing config for Vercel
+│   ├── vitest.config.ts         # Vitest + React Testing Library configuration
+│   ├── src/
+│   │   ├── App.tsx              # ErrorBoundary & React.lazy route code-splitting
+│   │   ├── layouts/RootLayout.tsx # Daylight/Night shell, Cmd+K palette, AuthModal
+│   │   ├── components/charts/   # Interactive SVG SpendTrendChart & ForecastConfidenceChart
+│   │   ├── pages/               # Overview, CostExplorer, UnitEconomics, Anomalies, Investigator, Operations
+│   │   └── services/api.ts      # Typed REST + SSE + WebSocket client
+├── docs/                        # Architecture specs and VIVA_AND_DEMO_SCRIPT.md
+└── scripts/                     # Turnkey test & local dev scripts
 ```
 
 ---
 
-## Quickstart & Local Setup
+## Quickstart & Local Development
 
-### Prerequisites
-* **Docker & Docker Compose** (for turnkey containerized execution) OR
-* **Python 3.13+** and **Node.js 20+** (for bare-metal development)
-
-### Option A: Turnkey Docker Deployment (Recommended)
-
-To launch the full 5-container production stack (PostgreSQL, MongoDB, Redis, FastAPI Backend, React Frontend):
-
+### Option A: Turnkey Docker Deployment
 ```bash
-# Clone the repository
 git clone https://github.com/nagarishitaupputuri2007/marginops.git
 cd marginops
-
-# Start all services with health checks
 docker compose up -d --build
-
-# Verify running containers
-docker compose ps
 ```
-
-* **Frontend Web Application**: [http://localhost:3000](http://localhost:3000)
-* **Backend REST API**: [http://localhost:8000](http://localhost:8000)
-* **Interactive OpenAPI Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
-
----
+* **Frontend**: [http://localhost:3000](http://localhost:3000)
+* **Backend API**: [http://localhost:8000](http://localhost:8000) ([Swagger Docs](http://localhost:8000/docs))
 
 ### Option B: Bare-Metal Local Development
 
@@ -165,44 +148,30 @@ docker compose ps
 ```bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
-pip install -e .
-
-# Run all 200 tests
-pytest -v
-
-# Start FastAPI development server
+source .venv/bin/activate  # Windows: .venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+pytest -q
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 #### 2. Frontend Application
 ```bash
 cd frontend
-npm install
-npm run build   # Verify TypeScript and Vite production bundle
-npm run dev     # Starts development server at http://localhost:5173
+npm ci
+npm run build
+npm test
+node --experimental-strip-types --test src/utils/healthStatus.test.ts
+npm run dev
 ```
+
+*(On Windows, run `.\scripts\run_tests.ps1` to execute all backend and frontend verification gates in sequence.)*
 
 ---
 
 ## Test Suite & Quality Gate
 
-MarginOps maintains a strict zero-regression quality standard. All financial algorithms and API contracts are validated by an automated test harness:
-
-```bash
-======================= 200 passed in 14.40s ========================
-```
-
-| Test Category | Suite File | Test Count | Assertion Focus |
-|---|---|---|---|
-| **Attribution Engine** | `test_cost_attribution.py` | 24 | Hare-Niemeyer remainder, zero-leakage conservation |
-| **Unit Economics** | `test_unit_economics.py` | 12 | $/kReq, $/MTok, gross margin health classification |
-| **Anomaly Detection** | `test_anomaly_detection.py` | 6 | 100% recall on 5 ground-truth injection scenarios |
-| **Spend Forecasting** | `test_forecasting.py` | 3 | Holt's linear smoothing, 80% & 95% analytical bands |
-| **AI Investigator** | `test_investigator.py` | 10 | Bounded tools, forensic citations, SHA-256 seal |
-| **API Endpoints** | `test_api_endpoints.py` | 11 | REST contracts, CSV upload, financial audit export |
-| **Telemetry & Ingestion**| `test_telemetry_schemas.py`, `test_billing_ingestion.py` | 34 | FOCUS 1.0 schema, AWS CUR, Azure Cost, GCP BigQuery & normalized CSV |
-| **Tenant Integrity** | `test_tenant_integrity.py` | 7 | Cross-tenant data isolation & partition boundaries |
+* **Backend (`pytest -q`)**: **200 passed** covering Hare-Niemeyer attribution, native AWS CUR / Azure Cost / GCP BigQuery parsers, ingestion idempotency, Postgres/Mongo persistence, Redis cache-aside, anomaly recall, Holt forecasting, SSE streaming, JWT/RBAC, multi-tenant isolation, cloud connector plan quotas (`402`), Stripe webhook HMAC verification, and GitOps PR dispatch.
+* **Frontend (`tsc -b && vite build`, `npm test`, & `healthStatus.test.ts`)**: TypeScript strict check, Vite production bundle, Vitest + React Testing Library specs (`App.spec.tsx`, `DashboardPage.spec.tsx`, `CostExplorerPage.spec.tsx`), and Node unit tests (`healthStatus.test.ts`).
 
 ---
 
@@ -210,28 +179,17 @@ MarginOps maintains a strict zero-regression quality standard. All financial alg
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/health` | System readiness and connected storage status |
-| `GET` | `/api/v1/costs/summary` | Top-line spend ($13,095.41), provider splits, and ledger delta ($\Delta = \$0.0000$) |
-| `GET` | `/api/v1/costs/explorer` | Multi-cloud line item table with provider/service filtering |
-| `POST`| `/api/v1/costs/upload` | Ingest external multi-cloud billing CSV with instant reconciliation |
-| `GET` | `/api/v1/costs/export` | Download compliance-ready financial audit CSV |
-| `GET` | `/api/v1/unit-economics/metrics`| Feature-level unit economics ($/kReq, $/MTok, gross margins) |
-| `GET` | `/api/v1/anomalies/active` | Active detected anomalies with forensic root causes |
-| `GET` | `/api/v1/anomalies/forecast`| Holt's 14-day spend forecast with confidence intervals |
-| `POST`| `/api/v1/investigations/trigger`| Run autonomous 5-step AI investigation |
-| `POST`| `/api/v1/investigations/{id}/approve` | Cryptographically seal and approve remediation plan |
-
----
-
-## Specification Documents, Live Deployment & Concept Map
-
-* **Live Application (Vercel)**: https://marginops-ai.vercel.app
-* **Backend REST API (Render)**: https://marginops-api.onrender.com (Interactive OpenAPI Docs: https://marginops-api.onrender.com/docs)
-* **Concept map**: https://docs.google.com/spreadsheets/d/1jYH6p63yb_jnE16ushcTpBd-UNdYVKJORShPOH1RjZU/edit?gid=1#gid=1
-* **[Product Requirements Document (PRD)](PRD.md)**: Product goals, functional requirements, non-functional constraints, and user journeys.
-* **[High-Level Design (HLD)](HLD.md)**: System architecture, component diagrams, polyglot data layer, and failure domains.
-* **[Low-Level Design (LLD)](LLD.md)**: Data schemas, algorithmic proofs, state machines, and mathematical equations.
-* **[Viva & Demo Runbook Guide](docs/VIVA_AND_DEMO_SCRIPT.md)**: 5-minute presentation script with click paths, exact numbers, and examiner FAQ defense.
+| `GET` | `/api/v1/health` | Dependency readiness (`postgres`, `mongodb`, `redis`) |
+| `POST` | `/api/v1/auth/login` / `register` / `oauth/login` | JWT login, isolated tenant workspace creation, & Google/GitHub OAuth2 exchange |
+| `GET/POST` | `/api/v1/connectors` & `/{id}/sync` | AWS IAM CUR / GCP BigQuery / Azure connectors with plan quota checks |
+| `GET/PUT` | `/api/v1/costs/summary` & `/budget` | Top-line spend KPIs, $\Delta = \$0.0000$ audit status, & persistent monthly budget |
+| `GET/POST` | `/api/v1/costs/explorer`, `/upload`, `/export`, `/batches` | Multi-cloud ledger, SHA-256 deduplicated CSV upload (`data/synthetic/demo_incident_drop.csv`), & exports |
+| `GET` | `/api/v1/unit-economics/report` | Feature COGS, $/kReq, $/MTok, & gross margin health matrix |
+| `GET` | `/api/v1/anomalies` & `/anomalies/benchmark` | Dual-window anomalies & 5-scenario benchmark evaluation |
+| `GET` | `/api/v1/forecasting/spend` | 30-day Holt linear trend forecast with 80%/95% confidence bands |
+| `POST` | `/api/v1/investigations/chat/stream` & `/rag/retrieve` | Real-time SSE AI Copilot stream & RAG cosine retrieval |
+| `POST` | `/api/v1/investigations/{id}/approve` & `/dispatch-pr` | Cryptographic human approval gate & Terraform/Policy GitHub PR dispatch |
+| `GET/POST` | `/api/v1/billing/plans`, `/checkout`, `/webhook` | SaaS tiers (`starter`/`growth`/`enterprise`), Stripe checkout, & webhook verification |
 
 ---
 
